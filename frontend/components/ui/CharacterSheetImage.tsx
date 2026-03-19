@@ -1,8 +1,8 @@
 import { useStoriaImageUrl } from '../../lib/storia-image'
 
 export function CharacterSheetImage(
-  { url, name, onClick, className = '' }:
-  { url: string; name: string; onClick?: () => void; className?: string }
+  { url, name, onClick, className = '', fitContainer = false }:
+  { url: string; name: string; onClick?: () => void; className?: string; fitContainer?: boolean }
 ) {
   const src = useStoriaImageUrl(url)
   if (!src) {
@@ -16,9 +16,15 @@ export function CharacterSheetImage(
     <button
       type="button"
       onClick={onClick}
-      className={`block w-full rounded-2xl overflow-hidden border border-zinc-700 hover:border-zinc-500 transition-all duration-200 hover:shadow-[0_0_0_1px_rgba(59,130,246,0.35)] bg-zinc-950 ${className}`}
+      className={`block w-full rounded-2xl overflow-hidden border border-zinc-700 hover:border-zinc-500 transition-all duration-200 hover:shadow-[0_0_0_1px_rgba(59,130,246,0.35)] bg-zinc-950 ${
+        fitContainer ? 'h-full flex items-center justify-center' : ''
+      } ${className}`}
     >
-      <img src={src} alt={`${name} sheet`} className="w-full max-h-[60vh] object-contain" />
+      <img
+        src={src}
+        alt={`${name} sheet`}
+        className={fitContainer ? 'h-full w-full object-contain' : 'w-full max-h-[60vh] object-contain'}
+      />
     </button>
   )
 }

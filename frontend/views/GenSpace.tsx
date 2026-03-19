@@ -3250,6 +3250,44 @@ export function GenSpace() {
     })
   }, [assetById])
 
+  const handleDeleteTurnaroundVersion = useCallback((versionId: string) => {
+    if (!currentProjectId || !selectedCharacter) return
+    const confirmed = window.confirm('Delete this turnaround version?')
+    if (!confirmed) return
+
+    updateStoryPack(currentProjectId, (storyPack) => ({
+      ...storyPack,
+      resourceLibrary: {
+        ...storyPack.resourceLibrary,
+        characters: storyPack.resourceLibrary.characters.map((entry) => {
+          if (entry.id !== selectedCharacter.id) return entry
+          const metadata = (entry.metadata || {}) as CharacterMetadata
+          const versions = metadata.turnaround?.versions || []
+          const removed = versions.find((version) => version.id === versionId)
+          const nextVersions = versions.filter((version) => version.id !== versionId)
+          const linked = new Set(metadata.linkedAssetIds || [])
+          if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
+            linked.delete(removed.sheetAssetId)
+          }
+          return {
+            ...entry,
+            metadata: {
+              ...metadata,
+              linkedAssetIds: [...linked],
+              turnaround: nextVersions.length > 0
+                ? {
+                  latest: nextVersions[0],
+                  versions: nextVersions,
+                }
+                : undefined,
+            },
+          }
+        }),
+      },
+    }))
+    notifyGlobal('success', 'Version deleted')
+  }, [currentProjectId, notifyGlobal, selectedCharacter, updateStoryPack])
+
   useEffect(() => {
     if (!turnaroundSheetDraft) return
     setTurnaroundQuality(runTurnaroundQualityCheck(turnaroundSheetDraft, turnaroundLocks))
@@ -3693,119 +3731,108 @@ export function GenSpace() {
 
       {mode === 'turnaround' && (
         <div
-          className="absolute inset-x-0 top-0 px-4 pt-4 pb-4 overflow-y-auto"
+          className="absolute inset-x-0 top-0 px-4 pt-4 pb-4 overflow-hidden"
           style={{ bottom: `${contentBottomInset}px` }}
         >
-          <div className="mx-auto max-w-6xl space-y-4">
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="min-w-[280px] flex-1">
-                  <div className="text-[11px] text-zinc-500 mb-1">Character</div>
-                  <div className="flex gap-2">
-                    <select
-                      value={selectedCharacterId || ''}
-                      onChange={(e) => {
-                        setSelectedCharacterId(e.target.value || null)
-                        setTurnaroundSheetDraft(null)
-                        setTurnaroundQuality(null)
-                      }}
-                      className="flex-1 bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                    >
-                      <option value="">Select character</option>
-                      {characterEntries.map((entry) => (
-                        <option key={entry.id} value={entry.id}>{entry.name}</option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() => {
-                        if (selectedCharacter) {
-                          handleStartEditCharacter(selectedCharacter)
-                        } else {
-                          resetCharacterEditor()
-                        }
-                        setShowCharacterManager(true)
-                      }}
-                      className="px-3 py-2 rounded-md text-xs border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
-                    >
-                      Manage
-                    </button>
-                  </div>
+          <div className="mx-auto max-w-[1420px] h-full flex flex-col gap-2">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-2.5 shrink-0">
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-[11px] uppercase tracking-[0.16em] text-zinc-500">Turnaround Builder</div>
+                <div className="text-[11px] text-zinc-500">
+                  {selectedCharacter ? `${turnaroundVersions.length} versions` : 'No character selected'}
                 </div>
+              </div>
 
-                <div>
-                  <div className="text-[11px] text-zinc-500 mb-1">Style</div>
-                  <select
-                    value={turnaroundStyle}
-                    onChange={(e) => setTurnaroundStyle(e.target.value as TurnaroundStylePreset)}
-                    className="bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                  >
-                    {turnaroundStyleRules.map((styleRule) => (
-                      <option key={styleRule.id} value={styleRule.id}>
-                        {resolveTurnaroundStyleDisplay(styleRule.id, turnaroundStyleRules)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-zinc-500 mb-1">Background</div>
-                  <select
-                    value={turnaroundBackground}
-                    onChange={(e) => setTurnaroundBackground(e.target.value as TurnaroundBackgroundPreset)}
-                    className="bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="neutral-gray">中性灰</option>
-                    <option value="solid-white">纯白</option>
-                    <option value="studio-gradient">影棚渐变</option>
-                  </select>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-zinc-500 mb-1">Resolution</div>
-                  <select
-                    value={settings.imageResolution}
-                    onChange={(e) => setSettings((prev) => ({ ...prev, imageResolution: e.target.value }))}
-                    className="bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="1080p">1080p</option>
-                    <option value="1440p">1440p</option>
-                    <option value="2048p">2048p</option>
-                  </select>
-                </div>
-
-                <div>
-                  <div className="text-[11px] text-zinc-500 mb-1">Aspect Ratio</div>
-                  <select
-                    value={settings.aspectRatio}
-                    onChange={(e) => setSettings((prev) => ({ ...prev, aspectRatio: e.target.value }))}
-                    className="bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="3:4">3:4</option>
-                    <option value="1:1">1:1</option>
-                    <option value="4:3">4:3</option>
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                    <option value="21:9">21:9</option>
-                  </select>
-                </div>
-
+              <div className="mt-2 flex items-center gap-2 overflow-x-auto pb-1 whitespace-nowrap">
+                <select
+                  value={selectedCharacterId || ''}
+                  onChange={(e) => {
+                    setSelectedCharacterId(e.target.value || null)
+                    setTurnaroundSheetDraft(null)
+                    setTurnaroundQuality(null)
+                  }}
+                  className="min-w-[260px] flex-1 bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                >
+                  <option value="">Select character</option>
+                  {characterEntries.map((entry) => (
+                    <option key={entry.id} value={entry.id}>{entry.name}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    if (selectedCharacter) {
+                      handleStartEditCharacter(selectedCharacter)
+                    } else {
+                      resetCharacterEditor()
+                    }
+                    setShowCharacterManager(true)
+                  }}
+                  className="shrink-0 px-3 py-2 rounded-md text-xs border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
+                >
+                  Manage
+                </button>
+                <select
+                  value={turnaroundStyle}
+                  onChange={(e) => setTurnaroundStyle(e.target.value as TurnaroundStylePreset)}
+                  className="shrink-0 min-w-[120px] bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                  aria-label="Turnaround style"
+                >
+                  {turnaroundStyleRules.map((styleRule) => (
+                    <option key={styleRule.id} value={styleRule.id}>
+                      {resolveTurnaroundStyleDisplay(styleRule.id, turnaroundStyleRules)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={turnaroundBackground}
+                  onChange={(e) => setTurnaroundBackground(e.target.value as TurnaroundBackgroundPreset)}
+                  className="shrink-0 min-w-[120px] bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                  aria-label="Turnaround background"
+                >
+                  <option value="neutral-gray">中性灰</option>
+                  <option value="solid-white">纯白</option>
+                  <option value="studio-gradient">影棚渐变</option>
+                </select>
+                <select
+                  value={settings.imageResolution}
+                  onChange={(e) => setSettings((prev) => ({ ...prev, imageResolution: e.target.value }))}
+                  className="shrink-0 min-w-[108px] bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                  aria-label="Turnaround resolution"
+                >
+                  <option value="1080p">1080p</option>
+                  <option value="1440p">1440p</option>
+                  <option value="2048p">2048p</option>
+                </select>
+                <select
+                  value={settings.aspectRatio}
+                  onChange={(e) => setSettings((prev) => ({ ...prev, aspectRatio: e.target.value }))}
+                  className="shrink-0 min-w-[92px] bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                  aria-label="Turnaround aspect ratio"
+                >
+                  <option value="3:4">3:4</option>
+                  <option value="1:1">1:1</option>
+                  <option value="4:3">4:3</option>
+                  <option value="16:9">16:9</option>
+                  <option value="9:16">9:16</option>
+                  <option value="21:9">21:9</option>
+                </select>
                 <button
                   onClick={handleGenerateTurnaroundAll}
                   disabled={!selectedCharacter || turnaroundGenerating}
                   title={turnaroundGenerateDisabledReason || undefined}
-                  className={`px-3 py-2 rounded-md text-xs font-medium transition-colors ${
+                  className={`shrink-0 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
                     selectedCharacter && !turnaroundGenerating
                       ? 'bg-blue-600 text-white hover:bg-blue-500'
                       : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
                   }`}
                 >
-                  {turnaroundGenerating ? 'Generating sheet...' : '生成设定板'}
+                  {turnaroundGenerating ? 'Generating...' : '生成设定板'}
                 </button>
                 <button
                   onClick={handleSaveTurnaround}
                   disabled={!turnaroundSheetDraft || turnaroundSaving}
                   title={turnaroundSaveDisabledReason || undefined}
-                  className={`px-3 py-2 rounded-md text-xs font-medium transition-colors ${
+                  className={`shrink-0 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
                     turnaroundSheetDraft && !turnaroundSaving
                       ? 'bg-emerald-600 text-white hover:bg-emerald-500'
                       : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
@@ -3813,67 +3840,60 @@ export function GenSpace() {
                 >
                   {turnaroundSaving ? 'Saving...' : '保存到角色库'}
                 </button>
-              </div>
-
-              {characterEntries.length === 0 && (
-                <div className="mt-2 text-[11px] text-amber-300/80">
-                  No characters yet. Click Manage to create your first character.
-                </div>
-              )}
-
-              <div className="mt-3 flex flex-wrap items-center gap-2">
                 {turnaroundQuality && (
-                  <div className={`px-2 py-1 rounded text-[11px] border ${
+                  <div className={`shrink-0 px-2 py-1 rounded text-[11px] border ${
                     turnaroundQuality.passed
                       ? 'border-emerald-700 bg-emerald-900/20 text-emerald-300'
                       : 'border-yellow-700 bg-yellow-900/20 text-yellow-200'
                   }`}>
-                    {turnaroundQuality.passed ? 'Quality check passed' : 'Quality check needs review'}
+                    {turnaroundQuality.passed ? 'Quality passed' : 'Needs review'}
+                  </div>
+                )}
+                {characterEntries.length === 0 && (
+                  <div className="shrink-0 px-2 py-1 rounded text-[11px] border border-amber-700/60 bg-amber-900/20 text-amber-300/90">
+                    No characters yet. Click Manage to create one.
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
-              <div className="flex items-center justify-between mb-2">
-                <h4 className="text-sm font-medium text-zinc-200 uppercase">Character Sheet</h4>
+            <div className="grid flex-1 min-h-0 gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-2 flex flex-col min-h-0">
+                <div className="text-sm font-medium text-zinc-200 uppercase mb-1.5">Character Sheet</div>
+                <div className="rounded-lg bg-zinc-950 border border-zinc-800 overflow-hidden flex items-center justify-center flex-1 min-h-0">
+                  {turnaroundSheetUrl ? (
+                    <CharacterSheetImage
+                      url={turnaroundSheetUrl}
+                      name={selectedCharacter?.name || 'Character'}
+                      onClick={() => setShowTurnaroundSheetFullscreen(true)}
+                      fitContainer
+                      className="h-full cursor-zoom-in"
+                    />
+                  ) : (
+                    <div className="text-center px-4">
+                      <div className="text-xs text-zinc-500 mb-2">No character sheet yet</div>
+                      <button
+                        onClick={() => { void handleGenerateTurnaroundAll() }}
+                        disabled={!selectedCharacter || turnaroundGenerating}
+                        title={turnaroundGenerateDisabledReason || undefined}
+                        className={`px-3 py-1.5 rounded text-xs border transition-colors ${
+                          selectedCharacter && !turnaroundGenerating
+                            ? 'border-zinc-600 text-zinc-300 hover:text-white hover:border-zinc-400'
+                            : 'border-zinc-800 text-zinc-600 cursor-not-allowed'
+                        }`}
+                      >
+                        Generate now
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="mt-1 text-[10px] text-zinc-500">
+                  {turnaroundSheetDraft ? 'Draft generated' : latestTurnaroundAsset ? 'Saved latest' : 'Not generated'}
+                  {turnaroundSheetUrl ? ' · Click image to fullscreen' : ''}
+                </div>
               </div>
-              <div className="rounded-lg bg-zinc-950 border border-zinc-800 overflow-hidden flex items-center justify-center h-[min(66vh,820px)]">
-                {turnaroundSheetUrl ? (
-                  <CharacterSheetImage
-                    url={turnaroundSheetUrl}
-                    name={selectedCharacter?.name || 'Character'}
-                    onClick={() => setShowTurnaroundSheetFullscreen(true)}
-                    className="max-h-full cursor-zoom-in"
-                  />
-                ) : (
-                  <div className="text-center px-4">
-                    <div className="text-xs text-zinc-500 mb-2">No character sheet yet</div>
-                    <button
-                      onClick={() => { void handleGenerateTurnaroundAll() }}
-                      disabled={!selectedCharacter || turnaroundGenerating}
-                      title={turnaroundGenerateDisabledReason || undefined}
-                      className={`px-3 py-1.5 rounded text-xs border transition-colors ${
-                        selectedCharacter && !turnaroundGenerating
-                          ? 'border-zinc-600 text-zinc-300 hover:text-white hover:border-zinc-400'
-                          : 'border-zinc-800 text-zinc-600 cursor-not-allowed'
-                      }`}
-                    >
-                      Generate now
-                    </button>
-                  </div>
-                )}
-              </div>
-              <div className="mt-2 text-[10px] text-zinc-500">
-                {turnaroundSheetDraft ? 'Draft generated' : latestTurnaroundAsset ? 'Saved latest' : 'Not generated'}
-              </div>
-              {turnaroundSheetUrl && (
-                <div className="mt-1 text-[10px] text-zinc-500">Click image to view full size.</div>
-              )}
-            </div>
 
-            {selectedCharacter && (
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-2 flex flex-col min-h-0">
                 <button
                   onClick={() => setShowTurnaroundHistory((prev) => !prev)}
                   className="w-full flex items-center justify-between text-xs text-zinc-300 hover:text-white transition-colors"
@@ -3882,29 +3902,38 @@ export function GenSpace() {
                   <ChevronUp className={`h-3 w-3 transition-transform ${showTurnaroundHistory ? '' : 'rotate-180'}`} />
                 </button>
                 {showTurnaroundHistory && turnaroundVersions.length > 0 && (
-                  <div className="space-y-1.5 pt-2">
-                    {turnaroundVersions.slice(0, 5).map((version) => (
-                      <div key={version.id} className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-950/60 px-2 py-1.5">
-                        <div className="min-w-0">
-                          <div className="text-zinc-200 text-xs truncate">
-                            {new Date(version.createdAt).toLocaleString()}
-                          </div>
-                          <div className="text-[10px] text-zinc-500">
-                            {version.stylePreset} · {version.backgroundPreset} · {version.qualityStatus}
-                          </div>
+                  <div className="space-y-1 pt-1.5 overflow-y-auto pr-0.5 min-h-0">
+                    {turnaroundVersions.map((version) => (
+                      <div key={version.id} className="rounded border border-zinc-800 bg-zinc-950/60 px-2 py-1.5">
+                        <div className="text-zinc-200 text-xs truncate">
+                          {new Date(version.createdAt).toLocaleString()}
                         </div>
-                        <button
-                          onClick={() => handleLoadTurnaroundVersion(version)}
-                          className="ml-2 px-2 py-0.5 rounded border border-zinc-700 text-[10px] text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
-                        >
-                          Load
-                        </button>
+                        <div className="text-[10px] text-zinc-500 mt-0.5">
+                          {version.stylePreset} · {version.backgroundPreset} · {version.qualityStatus}
+                        </div>
+                        <div className="mt-1.5 flex gap-1">
+                          <button
+                            onClick={() => handleLoadTurnaroundVersion(version)}
+                            className="px-2 py-0.5 rounded border border-zinc-700 text-[10px] text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
+                          >
+                            Load
+                          </button>
+                          <button
+                            onClick={() => handleDeleteTurnaroundVersion(version.id)}
+                            className="px-2 py-0.5 rounded border border-zinc-700 text-[10px] text-zinc-300 hover:text-red-300 hover:border-red-500/60 transition-colors"
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
+                {showTurnaroundHistory && turnaroundVersions.length === 0 && (
+                  <div className="mt-2 text-xs text-zinc-500">No versions yet.</div>
+                )}
               </div>
-            )}
+            </div>
           </div>
         </div>
       )}
@@ -4048,7 +4077,8 @@ export function GenSpace() {
             <CharacterSheetImage
               url={turnaroundSheetUrl}
               name={selectedCharacter?.name || 'Character'}
-              className="w-full h-full object-contain"
+              fitContainer
+              className="w-full h-full"
             />
           </div>
         </div>

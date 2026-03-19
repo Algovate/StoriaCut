@@ -39,6 +39,7 @@ export function CharacterLibrary() {
     currentProjectId,
     setCurrentTab,
     setGenSpaceSelectedCharacterId,
+    updateStoryPack,
     addStoryCharacter,
     updateStoryCharacter,
     removeStoryCharacter,
@@ -144,6 +145,46 @@ export function CharacterLibrary() {
     if (!confirmed) return
     removeStoryCharacter(currentProjectId, selectedCharacter.id)
     notifyGlobal('success', 'Character deleted')
+  }
+
+  const handleDeleteVersion = (characterId: string, versionId: string) => {
+    if (!currentProjectId) return
+    const confirmed = window.confirm('Delete this turnaround version?')
+    if (!confirmed) return
+
+    updateStoryPack(currentProjectId, (storyPack) => ({
+      ...storyPack,
+      resourceLibrary: {
+        ...storyPack.resourceLibrary,
+        characters: storyPack.resourceLibrary.characters.map((entry) => {
+          if (entry.id !== characterId) return entry
+          const metadata = readCharacterMetadata(entry)
+          const versions = metadata.turnaround?.versions || []
+          const removed = versions.find((version) => version.id === versionId)
+          const nextVersions = versions.filter((version) => version.id !== versionId)
+          const nextLatest = nextVersions[0]
+          const linked = new Set(metadata.linkedAssetIds || [])
+          if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
+            linked.delete(removed.sheetAssetId)
+          }
+
+          return {
+            ...entry,
+            metadata: {
+              ...metadata,
+              linkedAssetIds: [...linked],
+              turnaround: nextVersions.length > 0
+                ? {
+                  latest: nextLatest,
+                  versions: nextVersions,
+                }
+                : undefined,
+            },
+          }
+        }),
+      },
+    }))
+    notifyGlobal('success', 'Version deleted')
   }
 
   if (!currentProject) {
@@ -363,6 +404,14 @@ export function CharacterLibrary() {
                             onClick={() => openInTurnaround(selectedCharacter.id)}
                           >
                             Load in Turnaround
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-2 ml-2 border-zinc-700 text-zinc-300 hover:text-red-300 hover:border-red-500/60"
+                            onClick={() => handleDeleteVersion(selectedCharacter.id, version.id)}
+                          >
+                            Delete
                           </Button>
                         </div>
                       ))}
