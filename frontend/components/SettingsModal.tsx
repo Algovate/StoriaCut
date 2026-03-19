@@ -6,6 +6,7 @@ import { backendFetch } from '../lib/backend'
 import { logger } from '../lib/logger'
 import { ApiKeyInput, ApiKeyHelperRow } from './LtxApiKeyInput'
 import { setStoriaRuntimeBaseUrl } from '../lib/storia-api'
+import { DEFAULT_TURNAROUND_STYLE_RULES, normalizeTurnaroundStyleRules } from '../lib/turnaround-template'
 
 interface TextEncoderStatus {
   downloaded: boolean
@@ -258,6 +259,32 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
     })
   }
 
+  const serializeTurnaroundStyleRules = () => (
+    settings.turnaroundStyleRules.map((rule) => `${rule.id} | ${rule.label} | ${rule.prompt}`).join('\n')
+  )
+
+  const handleTurnaroundStyleRulesChange = (value: string) => {
+    const parsed = normalizeTurnaroundStyleRules(
+      value
+        .split('\n')
+        .map((line) => {
+          const [id = '', label = '', prompt = ''] = line.split('|').map((part) => part.trim())
+          return { id, label, prompt }
+        }),
+    )
+    onSettingsChange({
+      ...settings,
+      turnaroundStyleRules: parsed,
+    })
+  }
+
+  const handleResetTurnaroundStyleRules = () => {
+    onSettingsChange({
+      ...settings,
+      turnaroundStyleRules: [...DEFAULT_TURNAROUND_STYLE_RULES],
+    })
+  }
+
   const normalizeStoriaUrl = (value: string): string => value.trim().replace(/\/+$/, '')
   const applyRuntimeStoriaBaseUrl = (value: string) => {
     const normalized = normalizeStoriaUrl(value)
@@ -497,6 +524,27 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
                       Token is used for all Storia proxy requests in LTX Desktop.
                     </div>
                   )}
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-blue-400" />
+                  <h3 className="text-sm font-semibold text-white">Turnaround Style Rules</h3>
+                </div>
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Global styles for character turnaround. Format per line:
+                  <span className="text-zinc-300"> id | display label | prompt style</span>
+                </p>
+                <textarea
+                  value={serializeTurnaroundStyleRules()}
+                  onChange={(e) => handleTurnaroundStyleRulesChange(e.target.value)}
+                  className="h-28 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-xs text-zinc-200"
+                />
+                <div className="flex justify-end">
+                  <Button variant="outline" className="border-zinc-700" onClick={handleResetTurnaroundStyleRules}>
+                    Reset Style Rules
+                  </Button>
                 </div>
               </div>
 

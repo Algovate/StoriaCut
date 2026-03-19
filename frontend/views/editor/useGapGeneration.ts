@@ -115,7 +115,6 @@ export function useGapGeneration({
   const gapImageInputRef = useRef<HTMLInputElement>(null)
   const [gapApplyAudioToTrack, setGapApplyAudioToTrack] = useState(true)
   const [usePromptProfileForGap, setUsePromptProfileForGap] = useState(true)
-  const [disableGapProfileForRun, setDisableGapProfileForRun] = useState(false)
 
   useEffect(() => {
     if (gapGenerateMode === 'text-to-image' && gapImageFile) {
@@ -150,8 +149,8 @@ export function useGapGeneration({
     basePrompt: gapPrompt.trim(),
     target: gapTarget,
     profile: normalizedPromptProfile,
-    disableProfile: !usePromptProfileForGap || disableGapProfileForRun,
-  }), [gapPrompt, gapTarget, normalizedPromptProfile, usePromptProfileForGap, disableGapProfileForRun])
+    disableProfile: !usePromptProfileForGap,
+  }), [gapPrompt, gapTarget, normalizedPromptProfile, usePromptProfileForGap])
 
   // --- Gap detection: find empty spaces between clips on each non-subtitle track ---
   const timelineGaps = useMemo(() => {
@@ -278,7 +277,6 @@ export function useGapGeneration({
           finalNegativePrompt,
         )
       }
-      setDisableGapProfileForRun(false)
     } catch (err) {
       console.error('Gap generation failed:', err)
       setGeneratingGap(null)
@@ -669,8 +667,6 @@ export function useGapGeneration({
     setGapApplyAudioToTrack,
     usePromptProfileForGap,
     setUsePromptProfileForGap,
-    disableGapProfileForRun,
-    setDisableGapProfileForRun,
     composedGapPrompt,
     regenerateSuggestion,
     // Background generation tracking

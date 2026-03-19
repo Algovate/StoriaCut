@@ -64,7 +64,6 @@ import { GenerationErrorDialog } from '../components/GenerationErrorDialog'
 import { I2vGenerationModal } from './editor/I2vGenerationModal'
 import { SubtitleTrackStyleEditor } from './editor/SubtitleTrackStyleEditor'
 import { TimelineFilmstrip, isClipInViewport } from './editor/TimelineFilmstrip'
-import { useProjectPromptProfileEditor } from '../hooks/use-project-prompt-profile-editor'
 
 // Custom scissors cursor SVG for the blade tool (white with dark outline for contrast)
 const SCISSORS_CURSOR_SVG = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='6' cy='6' r='3'/><path d='M8.12 8.12 12 12'/><path d='M20 4 8.12 15.88'/><circle cx='6' cy='18' r='3'/><path d='M14.8 14.8 20 20'/></svg>`
@@ -85,7 +84,7 @@ export function VideoEditor() {
     addTimeline, deleteTimeline, renameTimeline, duplicateTimeline,
     setActiveTimeline, updateTimeline, getActiveTimeline,
     setCurrentTab, pendingRetakeUpdate, setPendingRetakeUpdate, setGenSpaceIntent,
-    notifyGlobal, updateProjectPromptProfile,
+    notifyGlobal,
   } = useProjects()
 
   const { activeLayout: kbLayout, isEditorOpen: isKbEditorOpen, setEditorOpen: setKbEditorOpen } = useKeyboardShortcuts()
@@ -1328,16 +1327,6 @@ export function VideoEditor() {
     }
     return clip.importedUrl || ''
   }, [currentProjectId, resolveClipAsset])
-  const {
-    promptProfile: gapProjectPromptProfile,
-    patchPromptProfile: patchGapPromptProfile,
-    patchPromptProfileBlock: patchGapPromptProfileBlock,
-  } = useProjectPromptProfileEditor({
-    currentProjectId,
-    promptProfile: currentProject?.promptProfile,
-    updateProjectPromptProfile,
-  })
-
   // Gap generation hook (state + logic extracted)
   const {
     selectedGap, setSelectedGap, gapGenerateMode, setGapGenerateMode, gapGenerateModeRef,
@@ -1346,7 +1335,6 @@ export function VideoEditor() {
     gapSuggesting, gapSuggestion, gapSuggestionError, gapSuggestionNoApiKey, gapBeforeFrame, gapAfterFrame,
     gapApplyAudioToTrack, setGapApplyAudioToTrack,
     usePromptProfileForGap, setUsePromptProfileForGap,
-    disableGapProfileForRun, setDisableGapProfileForRun,
     composedGapPrompt,
     regenerateSuggestion,
     generatingGap, regenProgress: gapRegenProgress,
@@ -1359,7 +1347,7 @@ export function VideoEditor() {
     regenVideoUrl, regenVideoPath, regenImageUrl, regenImagePath,
     isRegenerating, regenProgress, regenCancel, regenReset, regenError,
     shouldVideoGenerateWithApi,
-    promptProfile: gapProjectPromptProfile,
+    promptProfile: currentProject?.promptProfile,
   })
   deleteGapRef.current = deleteGap
 
@@ -4895,13 +4883,7 @@ export function VideoEditor() {
           setGapApplyAudioToTrack={setGapApplyAudioToTrack}
           usePromptProfileForGap={usePromptProfileForGap}
           setUsePromptProfileForGap={setUsePromptProfileForGap}
-          disableGapProfileForRun={disableGapProfileForRun}
-          setDisableGapProfileForRun={setDisableGapProfileForRun}
-          effectivePromptPreview={composedGapPrompt.prompt}
-          effectiveNegativePreview={composedGapPrompt.negativePrompt}
-          projectPromptProfile={gapProjectPromptProfile}
-          patchPromptProfile={patchGapPromptProfile}
-          patchPromptProfileBlock={patchGapPromptProfileBlock}
+          composedPrompt={composedGapPrompt.prompt}
           regenerateSuggestion={regenerateSuggestion}
           gapSuggestionError={gapSuggestionError}
           gapSuggestionNoApiKey={gapSuggestionNoApiKey}

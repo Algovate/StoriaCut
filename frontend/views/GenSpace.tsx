@@ -3,7 +3,7 @@ import {
   Trash2, Download, Image, Video, X,
   Heart, Film, Volume2, VolumeX, Sparkles,
   Clock, Monitor, ChevronUp, Scissors, Music,
-  ChevronLeft, ChevronRight, Copy, Check, SlidersHorizontal
+  ChevronLeft, ChevronRight, Copy, Check
 } from 'lucide-react'
 import { useProjects } from '../contexts/ProjectContext'
 import type { GenSpaceRetakeSource } from '../contexts/ProjectContext'
@@ -34,8 +34,13 @@ import {
 import { logger } from '../lib/logger'
 import { RetakePanel } from '../components/RetakePanel'
 import { FreeApiKeyBubble } from '../components/FreeApiKeyBubble'
-import { PromptProfilePanel } from '../components/PromptProfilePanel'
 import { composeWithPromptProfile, normalizePromptProfile } from '../lib/prompt-profile'
+import {
+  DEFAULT_TURNAROUND_PROMPT_TEMPLATE,
+  normalizeTurnaroundStyleRules,
+  resolveTurnaroundStyleDisplay,
+  resolveTurnaroundStylePrompt,
+} from '../lib/turnaround-template'
 
 // Asset card with hover overlays
 function AssetCard({ 
@@ -367,6 +372,9 @@ function PromptBar({
   onSettingsChange,
   shouldVideoGenerateWithApi,
   forceApiGenerations,
+  effectivePromptPreview,
+  effectivePreviewStatusLabel,
+  showEffectivePreview,
   canGenerate,
   buttonLabel,
   buttonIcon,
@@ -403,6 +411,9 @@ function PromptBar({
   onSettingsChange: (settings: any) => void
   shouldVideoGenerateWithApi: boolean
   forceApiGenerations: boolean
+  effectivePromptPreview: string
+  effectivePreviewStatusLabel: string
+  showEffectivePreview: boolean
   referenceImageUrls: string[]
   onAddReferenceImage: (url: string) => void
   onRemoveReferenceImage: (url: string) => void
@@ -666,6 +677,18 @@ function PromptBar({
           </div>
         </div>
       )}
+
+      {showEffectivePreview && (
+        <div className="px-2 pb-2">
+          <div className="flex items-center justify-between text-[10px] text-zinc-500">
+            <span>Effective prompt preview</span>
+            <span>{effectivePreviewStatusLabel}</span>
+          </div>
+          <div className="mt-1 max-h-24 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-950/70 px-2 py-1.5 text-xs leading-relaxed text-zinc-300 whitespace-pre-wrap break-words">
+            {effectivePromptPreview || '(empty)'}
+          </div>
+        </div>
+      )}
       
       {/* Bottom row: Mode selector + Settings */}
       <div className="flex items-center gap-0.5 px-1.5 py-1.5 border-t border-zinc-800/60 text-xs text-zinc-400">
@@ -706,7 +729,66 @@ function PromptBar({
         {isRetake ? (
           <div className="text-[10px] text-zinc-500 pr-2">Trim in the panel above, then retake</div>
         ) : isTurnaround ? (
-          <div className="text-[10px] text-zinc-500 pr-2">Generate a single character sheet using Character Turnaround panel.</div>
+          <>
+            {forceApiGenerations ? (
+              <SettingsDropdown
+                title="IMAGE MODEL"
+                value={settings.imageModel}
+                onChange={(v) => onSettingsChange({ ...settings, imageModel: v })}
+                options={[
+                  { value: 'seedream-4.5', label: 'Seedream-4.5 (volcengine)', icon: <ZitIcon className="h-3.5 w-3.5" /> },
+                  { value: 'seedream-5.0', label: 'Seedream-5.0 (volcengine)', icon: <ZitIcon className="h-3.5 w-3.5" /> },
+                ]}
+                trigger={
+                  <>
+                    <ZitIcon className="h-3.5 w-3.5" />
+                    <span className="text-zinc-300 font-medium">
+                      {settings.imageModel === 'seedream-5.0' ? 'Seedream-5.0 (volcengine)' : 'Seedream-4.5 (volcengine)'}
+                    </span>
+                  </>
+                }
+              />
+            ) : (
+              <div className="flex items-center gap-1.5 px-2 py-1 rounded-md bg-zinc-800/50">
+                <ZitIcon className="h-3.5 w-3.5" />
+                <span className="text-zinc-300 font-medium">Z-Image Turbo</span>
+              </div>
+            )}
+
+            <SettingsDropdown
+              title="IMAGE RESOLUTION"
+              value={settings.imageResolution}
+              onChange={(v) => onSettingsChange({ ...settings, imageResolution: v })}
+              options={[
+                { value: '1080p', label: '1080p' },
+                { value: '1440p', label: '1440p' },
+                { value: '2048p', label: '2048p' },
+              ]}
+              trigger={
+                <>
+                  <Monitor className="h-3.5 w-3.5" />
+                  <span>{settings.imageResolution.replace('p', '')}</span>
+                </>
+              }
+            />
+
+            <SettingsDropdown
+              title="RATIO"
+              value={settings.aspectRatio}
+              onChange={(v) => onSettingsChange({ ...settings, aspectRatio: v })}
+              options={[
+                { value: '16:9', label: '16:9' },
+                { value: '1:1', label: '1:1' },
+                { value: '9:16', label: '9:16' },
+              ]}
+              trigger={
+                <>
+                  <AspectIcon className="h-3.5 w-3.5" />
+                  <span>{settings.aspectRatio}</span>
+                </>
+              }
+            />
+          </>
         ) : mode === 'image' ? (
           <>
             {forceApiGenerations ? (
@@ -945,6 +1027,10 @@ type PanelBindingStats = { total: number; placeholders: number; bound: number; d
 type PanelPromptSource = 'action' | 'shotTimelineAuto'
 type PanelPromptMergePolicy = 'source_only' | 'non_overwrite' | 'force'
 
+function defaultMergePolicyForSource(source: PanelPromptSource): PanelPromptMergePolicy {
+  return source === 'action' ? 'force' : 'source_only'
+}
+
 type PanelGenerationFormState = {
   panelId: string | null
   prompt: string
@@ -987,6 +1073,7 @@ const DOCK_TWO_COLUMN_GRID_CLASS = 'gap-x-2 gap-y-1.5 grid-cols-1 xl:items-stret
 const TURNAROUND_MODULES = ['front_side_back', 'face_closeup', 'outfit_detail', 'props_detail'] as const
 const TURNAROUND_LOCK_OPTIONS = ['hair', 'outfit', 'palette', 'body', 'age'] as const
 type TurnaroundLockOption = (typeof TURNAROUND_LOCK_OPTIONS)[number]
+const TURNAROUND_LOCK_PRESET: TurnaroundLockOption[] = ['hair', 'outfit', 'palette', 'body']
 
 interface TurnaroundDraftAsset {
   asset: Asset
@@ -996,12 +1083,6 @@ interface TurnaroundDraftAsset {
 interface TurnaroundQualityReport {
   passed: boolean
   notes: string[]
-}
-
-const TURNAROUND_STYLE_LABEL: Record<TurnaroundStylePreset, string> = {
-  realistic: 'photorealistic',
-  anime: 'anime',
-  illustration: 'editorial illustration',
 }
 
 const TURNAROUND_BACKGROUND_LABEL: Record<TurnaroundBackgroundPreset, string> = {
@@ -1044,8 +1125,15 @@ function buildDefaultTurnaroundBasePrompt(character: ResourceLibraryEntry | null
 function buildTurnaroundPrompt(params: {
   basePrompt: string
   style: TurnaroundStylePreset
+  styleRules: Array<{ id: string; label: string; prompt: string }>
   background: TurnaroundBackgroundPreset
   locks: TurnaroundLockOption[]
+  template: {
+    center: string
+    topLeft: string
+    bottomLeft: string
+    right: string
+  }
   referenceHint?: string
 }): string {
   const lockSentence = params.locks.length > 0
@@ -1054,13 +1142,13 @@ function buildTurnaroundPrompt(params: {
   const referenceSentence = params.referenceHint ? `Reference anchor: ${params.referenceHint}.` : ''
   return [
     params.basePrompt.trim(),
-    `Style: ${TURNAROUND_STYLE_LABEL[params.style]}.`,
+    `Style: ${resolveTurnaroundStylePrompt(params.style, params.styleRules)}.`,
     `Background: ${TURNAROUND_BACKGROUND_LABEL[params.background]}.`,
     'Single character design sheet layout.',
-    'Center: same character full-body in front view, left side profile view, and back view.',
-    'Top-left: clean face close-up portrait.',
-    'Bottom-left: outfit fabric and tailoring detail panel.',
-    'Right column: props and accessory detail panel.',
+    `Center: ${(params.template.center || DEFAULT_TURNAROUND_PROMPT_TEMPLATE.center).trim()}.`,
+    `Top-left: ${(params.template.topLeft || DEFAULT_TURNAROUND_PROMPT_TEMPLATE.topLeft).trim()}.`,
+    `Bottom-left: ${(params.template.bottomLeft || DEFAULT_TURNAROUND_PROMPT_TEMPLATE.bottomLeft).trim()}.`,
+    `Right column: ${(params.template.right || DEFAULT_TURNAROUND_PROMPT_TEMPLATE.right).trim()}.`,
     lockSentence,
     'One character only. No multi-character scene. No story background. No collage of different people.',
     'No text labels, no watermark, no logos.',
@@ -1358,6 +1446,7 @@ function buildEffectivePanelPrompt(
   source: PanelPromptSource,
   mergePolicy: PanelPromptMergePolicy,
   controls: PanelSemanticControls,
+  options?: { allowFallbackActionDefault?: boolean },
 ): {
   sourcePrompt: string
   finalPrompt: string
@@ -1367,7 +1456,13 @@ function buildEffectivePanelPrompt(
   controlsSkipped: ControlSegment[]
 } {
   const sourceResult = buildPanelPromptBySource(panel, source)
-  const merged = mergeControlsWithSourcePrompt(sourceResult.prompt, controls, mergePolicy)
+  const shouldApplyActionDefault = source === 'shotTimelineAuto'
+    && sourceResult.fellBackToAction
+    && !!options?.allowFallbackActionDefault
+  const effectiveMergePolicy = shouldApplyActionDefault
+    ? defaultMergePolicyForSource('action')
+    : mergePolicy
+  const merged = mergeControlsWithSourcePrompt(sourceResult.prompt, controls, effectiveMergePolicy)
   return {
     sourcePrompt: sourceResult.prompt,
     finalPrompt: merged.prompt,
@@ -1378,49 +1473,140 @@ function buildEffectivePanelPrompt(
   }
 }
 
-function ProfileToggleButton({
-  profileEnabled,
-  isOpen,
-  onToggle,
-}: {
-  profileEnabled: boolean
-  isOpen: boolean
-  onToggle: () => void
-}) {
-  return (
-    <button
-      onClick={onToggle}
-      className="inline-flex items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900/90 px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white hover:border-zinc-500 transition-colors"
-    >
-      <SlidersHorizontal className="h-3.5 w-3.5" />
-      提示词配置
-      <span className={`rounded px-1.5 py-0.5 text-[10px] ${profileEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-700 text-zinc-400'}`}>
-        {profileEnabled ? 'on' : 'off'}
-      </span>
-      <span className="text-[10px] text-zinc-500">{isOpen ? '收起' : '展开'}</span>
-    </button>
-  )
+type EffectivePromptPreviewResult = {
+  prompt: string
+  statusLabel: string
+}
+
+function computeEffectivePromptPreview(params: {
+  mode: GenerationMode
+  prompt: string
+  selectedCharacter: ResourceLibraryEntry | null
+  turnaroundStyleRules: Array<{ id: string; label: string; prompt: string }>
+  turnaroundTemplate: {
+    center: string
+    topLeft: string
+    bottomLeft: string
+    right: string
+  }
+  turnaroundStyle: TurnaroundStylePreset
+  turnaroundBackground: TurnaroundBackgroundPreset
+  turnaroundLocks: TurnaroundLockOption[]
+  effectiveGenerationIntent: GenerationIntent
+  selectedPanel: PanelNode | null
+  panelPromptSource: PanelPromptSource
+  selectedPanelControls: PanelSemanticControls
+  lastAppliedPanelPrompt: string | null
+  profile: ReturnType<typeof normalizePromptProfile>
+  useProjectProfile: boolean
+}): EffectivePromptPreviewResult {
+  const {
+    mode,
+    prompt,
+    selectedCharacter,
+    turnaroundStyleRules,
+    turnaroundTemplate,
+    turnaroundStyle,
+    turnaroundBackground,
+    turnaroundLocks,
+    effectiveGenerationIntent,
+    selectedPanel,
+    panelPromptSource,
+    selectedPanelControls,
+    lastAppliedPanelPrompt,
+    profile,
+    useProjectProfile,
+  } = params
+
+  if (mode === 'turnaround') {
+    const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter)
+    const finalPrompt = basePrompt
+      ? buildTurnaroundPrompt({
+        basePrompt,
+        style: turnaroundStyle,
+        styleRules: turnaroundStyleRules,
+        background: turnaroundBackground,
+        locks: turnaroundLocks,
+        template: turnaroundTemplate,
+        referenceHint: selectedCharacter?.imageUrl ? `Use ${selectedCharacter.name} reference image` : undefined,
+      })
+      : ''
+    return {
+      prompt: finalPrompt,
+      statusLabel: 'Profile n/a in turnaround',
+    }
+  }
+
+  if (mode === 'retake') {
+    return {
+      prompt: prompt.trim(),
+      statusLabel: 'Profile n/a in retake',
+    }
+  }
+
+  if (effectiveGenerationIntent === 'panel') {
+    const panelPromptSelection = selectedPanel
+      ? buildEffectivePanelPrompt(
+        selectedPanel,
+        panelPromptSource,
+        defaultMergePolicyForSource(panelPromptSource),
+        selectedPanelControls,
+        { allowFallbackActionDefault: true },
+      )
+      : null
+    const currentPrompt = prompt.trim()
+    const rebuiltPanelPrompt = panelPromptSelection?.finalPrompt?.trim() || ''
+    const promptWasManuallyEdited = currentPrompt !== (lastAppliedPanelPrompt || '')
+    const panelBasePrompt = (!promptWasManuallyEdited && rebuiltPanelPrompt)
+      ? rebuiltPanelPrompt
+      : currentPrompt
+    const composed = composeWithPromptProfile({
+      basePrompt: panelBasePrompt,
+      target: 'video',
+      profile,
+      disableProfile: !useProjectProfile,
+    })
+    return {
+      prompt: composed.prompt,
+      statusLabel: useProjectProfile ? 'Profile on' : 'Profile off',
+    }
+  }
+
+  const composed = composeWithPromptProfile({
+    basePrompt: prompt.trim(),
+    target: mode === 'image' ? 'image' : 'video',
+    profile,
+    disableProfile: !useProjectProfile,
+  })
+  return {
+    prompt: composed.prompt,
+    statusLabel: useProjectProfile ? 'Profile on' : 'Profile off',
+  }
 }
 
 function GenerationHeader({
   generationIntent,
   hasStoryPanels,
+  showPanelModeToggle = true,
   onSetIntent,
-  onToggleProfile,
-  profileEnabled,
-  isProfileOpen,
+  useProjectProfile,
+  onUseProjectProfileChange,
+  showEffectivePreview,
+  onToggleEffectivePreview,
 }: {
   generationIntent: GenerationIntent
   hasStoryPanels: boolean
+  showPanelModeToggle?: boolean
   onSetIntent: (intent: GenerationIntent) => void
-  onToggleProfile: () => void
-  profileEnabled: boolean
-  isProfileOpen: boolean
+  useProjectProfile: boolean
+  onUseProjectProfileChange: (v: boolean) => void
+  showEffectivePreview: boolean
+  onToggleEffectivePreview: () => void
 }) {
   return (
     <div className={`${SOFT_PANEL_SURFACE_CLASS} px-2.5 py-2`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+        {showPanelModeToggle ? (
           <label
             className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs transition-colors ${
               hasStoryPanels
@@ -1438,30 +1624,28 @@ function GenerationHeader({
             />
             <span className="text-zinc-300">Panel Mode</span>
           </label>
+        ) : (
+          <div />
+        )}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onToggleEffectivePreview}
+            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-zinc-800 bg-zinc-900/60 text-zinc-300 hover:text-white hover:border-zinc-700 transition-colors text-xs"
+          >
+            {showEffectivePreview ? 'Hide preview' : 'Preview'}
+          </button>
+          <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-zinc-800 bg-zinc-900/60 text-zinc-300 text-xs">
+            <input
+              type="checkbox"
+              checked={useProjectProfile}
+              onChange={(e) => onUseProjectProfileChange(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-950 accent-blue-500"
+            />
+            Use profile
+          </label>
         </div>
-        <ProfileToggleButton
-          profileEnabled={profileEnabled}
-          isOpen={isProfileOpen}
-          onToggle={onToggleProfile}
-        />
       </div>
-    </div>
-  )
-}
-
-function PromptProfileDock({
-  visible,
-  children,
-  className,
-}: {
-  visible: boolean
-  children: React.ReactNode
-  className?: string
-}) {
-  if (!visible) return null
-  return (
-    <div className={`mt-2 ${SOFT_PANEL_SURFACE_CLASS} p-2 max-h-[38vh] overflow-y-auto ${className || ''}`}>
-      {children}
     </div>
   )
 }
@@ -1469,8 +1653,6 @@ function PromptProfileDock({
 function PanelStudioPanel({
   selectedPanel,
   selectedPanelBindingStats,
-  expanded,
-  onToggleExpanded,
   selectedPanelId,
   onSelectPanelId,
   storyPanels,
@@ -1478,8 +1660,6 @@ function PanelStudioPanel({
   onUseAction,
   promptSource,
   onPromptSourceChange,
-  mergePolicy,
-  onMergePolicyChange,
   selectedPanelControls,
   referencedCharacters,
   referencedItems,
@@ -1487,8 +1667,6 @@ function PanelStudioPanel({
 }: {
   selectedPanel: PanelNode | null
   selectedPanelBindingStats: PanelBindingStats
-  expanded: boolean
-  onToggleExpanded: () => void
   selectedPanelId: string | null
   onSelectPanelId: (panelId: string | null) => void
   storyPanels: PanelNode[]
@@ -1496,164 +1674,153 @@ function PanelStudioPanel({
   onUseAction: (panel: PanelNode | null) => void
   promptSource: PanelPromptSource
   onPromptSourceChange: (source: PanelPromptSource) => void
-  mergePolicy: PanelPromptMergePolicy
-  onMergePolicyChange: (policy: PanelPromptMergePolicy) => void
   selectedPanelControls: PanelSemanticControls
   referencedCharacters: ResourceLibraryEntry[]
   referencedItems: ResourceLibraryEntry[]
   referencedLocation: ResourceLibraryEntry | null
 }) {
+  const mergePolicy = defaultMergePolicyForSource(promptSource)
+  const [previewExpanded, setPreviewExpanded] = useState(false)
+  const [previewCopied, setPreviewCopied] = useState(false)
   const effectivePromptPreview = useMemo(
-    () => buildEffectivePanelPrompt(selectedPanel, promptSource, mergePolicy, selectedPanelControls),
+    () => buildEffectivePanelPrompt(
+      selectedPanel,
+      promptSource,
+      mergePolicy,
+      selectedPanelControls,
+      { allowFallbackActionDefault: true },
+    ),
     [selectedPanel, promptSource, mergePolicy, selectedPanelControls],
   )
-  const [showAdvancedPromptSource, setShowAdvancedPromptSource] = useState(false)
+  const handleCopyPreviewPrompt = useCallback(async () => {
+    const text = effectivePromptPreview.finalPrompt?.trim()
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      setPreviewCopied(true)
+      window.setTimeout(() => setPreviewCopied(false), 1200)
+    } catch {
+      // ignore clipboard failures in restricted contexts
+    }
+  }, [effectivePromptPreview.finalPrompt])
   return (
     <section className="order-2 xl:order-1 space-y-2 h-full">
       <div className={`${SOFT_PANEL_SURFACE_CLASS} p-2.5 flex flex-col gap-2 max-h-[38vh] overflow-y-auto xl:max-h-none xl:h-full`}>
         <div className="flex items-center justify-between gap-2">
           <div>
-            <div className="text-[11px] text-zinc-500">Panel Studio</div>
-            <div className="text-xs text-zinc-300">Panel workflow</div>
+            <div className="text-[11px] uppercase tracking-wide text-zinc-500">Panel</div>
+            <div className="text-xs text-zinc-300">Shot prompt builder</div>
           </div>
           <div className="flex items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+              <input
+                type="checkbox"
+                checked={promptSource === 'shotTimelineAuto'}
+                onChange={(e) => onPromptSourceChange(e.target.checked ? 'shotTimelineAuto' : 'action')}
+                className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 text-blue-500 focus:ring-blue-500"
+              />
+              Timeline
+            </label>
             <div className="text-[11px] text-zinc-400">
               {selectedPanel
-                ? `Clips: ${selectedPanelBindingStats.total} · Placeholders: ${selectedPanelBindingStats.placeholders} · Bound: ${selectedPanelBindingStats.bound}`
-                : 'Select panel to continue'}
+                ? `${selectedPanelBindingStats.bound}/${selectedPanelBindingStats.total} bound`
+                : 'No panel'}
             </div>
-            <button
-              onClick={onToggleExpanded}
-              className="inline-flex items-center gap-1 rounded border border-zinc-700 px-1.5 py-0.5 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-500"
+          </div>
+        </div>
+        <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-2.5 space-y-2">
+          <div className="text-[11px] text-zinc-500">Panel</div>
+          <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,1fr)_auto] gap-2">
+            <select
+              value={selectedPanelId || ''}
+              onChange={(e) => {
+                const nextId = e.target.value || null
+                onSelectPanelId(nextId)
+              }}
+              className="flex-1 min-w-0 bg-zinc-800 text-zinc-200 text-xs rounded-md px-2 py-1.5 border border-zinc-700 focus:outline-none focus:border-blue-500"
             >
-              <ChevronUp className={`h-3 w-3 transition-transform ${expanded ? '' : 'rotate-180'}`} />
-              {expanded ? 'Collapse' : 'Expand'}
+              <option value="">Choose panel</option>
+              {storyPanels.map((panel) => (
+                <option key={panel.id} value={panel.id}>
+                  {`${panel.sceneId ? `${sceneNameById.get(panel.sceneId) || 'Scene'} · ` : ''}#${panel.order} · ${(panel.title || panel.action || 'Untitled panel').slice(0, 56)}`}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={() => onUseAction(selectedPanel)}
+              disabled={!selectedPanel}
+              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                selectedPanel ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
+              }`}
+            >
+              Use
             </button>
           </div>
         </div>
 
-        {expanded && (
-          <>
-            <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-2.5 space-y-2">
-              <div className="text-[11px] text-zinc-500">1) Panel</div>
-              <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,1fr)_auto] gap-2">
-                <select
-                  value={selectedPanelId || ''}
-                  onChange={(e) => {
-                    const nextId = e.target.value || null
-                    onSelectPanelId(nextId)
-                  }}
-                  className="flex-1 min-w-0 bg-zinc-800 text-zinc-200 text-xs rounded-md px-2 py-1.5 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                >
-                  <option value="">Select panel</option>
-                  {storyPanels.map((panel) => (
-                    <option key={panel.id} value={panel.id}>
-                      {`${panel.sceneId ? `${sceneNameById.get(panel.sceneId) || 'Scene'} · ` : ''}#${panel.order} · ${(panel.title || panel.action || 'Untitled panel').slice(0, 56)}`}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  onClick={() => onUseAction(selectedPanel)}
-                  disabled={!selectedPanel}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                    selectedPanel ? 'bg-blue-600 text-white hover:bg-blue-500' : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                  }`}
-                >
-                  Apply
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2">
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-[11px] text-zinc-500">2) Source</div>
+        {selectedPanel ? (
+          <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2 xl:flex-1 xl:min-h-0">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 space-y-2 h-full">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] text-zinc-500">Preview</div>
+                <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+                  <span>From: {effectivePromptPreview.sourceUsed}</span>
                   <button
-                    onClick={() => setShowAdvancedPromptSource((v) => !v)}
-                    className="text-[10px] text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
+                    type="button"
+                    onClick={() => setPreviewExpanded((v) => !v)}
+                    className="text-zinc-400 hover:text-zinc-200 underline underline-offset-2"
                   >
-                    {showAdvancedPromptSource ? 'Hide' : 'More'}
+                    {previewExpanded ? 'Less' : 'More'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyPreviewPrompt}
+                    className="inline-flex items-center gap-1 rounded border border-zinc-700 px-1 py-0.5 text-zinc-300 hover:text-white hover:border-zinc-500"
+                    title="Copy preview prompt"
+                  >
+                    {previewCopied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                    {previewCopied ? 'Copied' : 'Copy'}
                   </button>
                 </div>
-                <div className="text-xs text-zinc-300">
-                  {promptSource === 'shotTimelineAuto' ? 'ShotTimeline (auto)' : 'Action'}
-                </div>
-                {showAdvancedPromptSource && (
-                  <select
-                    value={promptSource}
-                    onChange={(e) => onPromptSourceChange(e.target.value as PanelPromptSource)}
-                    className="w-full bg-zinc-800 text-zinc-200 text-xs rounded-md px-2 py-1.5 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="shotTimelineAuto">ShotTimeline (auto)</option>
-                    <option value="action">Action</option>
-                  </select>
-                )}
               </div>
-
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/30 p-2.5 space-y-2">
-                <div className="text-[11px] text-zinc-500">3) Merge</div>
-                <select
-                  value={mergePolicy}
-                  onChange={(e) => onMergePolicyChange(e.target.value as PanelPromptMergePolicy)}
-                  className="w-full bg-zinc-800 text-zinc-200 text-xs rounded-md px-2 py-1.5 border border-zinc-700 focus:outline-none focus:border-blue-500"
-                >
-                  <option value="source_only">Source only</option>
-                  <option value="non_overwrite">Source + controls (non-overwrite)</option>
-                  <option value="force">Source + controls (force)</option>
-                </select>
-                <div className="text-[10px] text-zinc-500">
-                  Merge controls into prompt.
-                </div>
+              <div className={`text-xs text-zinc-300 leading-relaxed whitespace-pre-wrap break-words overflow-y-auto pr-1 ${
+                previewExpanded ? 'max-h-[42vh]' : 'max-h-24'
+              }`}>
+                {effectivePromptPreview.finalPrompt || 'No prompt from source'}
               </div>
+              <div className="text-[10px] text-zinc-500">
+                Applied: {effectivePromptPreview.controlsApplied.length}
+                {effectivePromptPreview.controlsSkipped.length > 0 ? ` · Skipped: ${effectivePromptPreview.controlsSkipped.length}` : ''}
+                {effectivePromptPreview.fellBackToAction ? ' · Fallback: action' : ''}
+              </div>
+              {selectedPanel.dialogue && (
+                <div className="text-[11px] text-zinc-400 border-t border-zinc-800 pt-2">
+                  Dialog: {selectedPanel.dialogue}
+                </div>
+              )}
             </div>
 
-            {selectedPanel ? (
-              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-2 xl:flex-1 xl:min-h-0">
-                <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 space-y-2 h-full">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] text-zinc-500">4) Prompt Preview</div>
-                    <div className="text-[10px] text-zinc-500">
-                      Src: {effectivePromptPreview.sourceUsed}
-                    </div>
-                  </div>
-                  <div className="text-xs text-zinc-300 leading-relaxed line-clamp-4">
-                    {effectivePromptPreview.finalPrompt || 'No prompt from source'}
-                  </div>
-                  <div className="text-[10px] text-zinc-500">
-                    Applied: {effectivePromptPreview.controlsApplied.length}
-                    {effectivePromptPreview.controlsSkipped.length > 0 ? ` · Skipped: ${effectivePromptPreview.controlsSkipped.length}` : ''}
-                    {effectivePromptPreview.fellBackToAction ? ' · Fallback: action' : ''}
-                  </div>
-                  {selectedPanel.dialogue && (
-                    <div className="text-[11px] text-zinc-400 border-t border-zinc-800 pt-2">
-                      Dialog: {selectedPanel.dialogue}
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 space-y-2 h-full">
-                  <div className="text-[11px] text-zinc-500">Controls</div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-zinc-300">
-                    <div className="truncate"><span className="text-zinc-500">景别:</span> {displayControl(selectedPanelControls.panelSizeText, selectedPanelControls.panelSizeCode) || '未提供'}</div>
-                    <div className="truncate"><span className="text-zinc-500">角度:</span> {displayControl(selectedPanelControls.panelAngleText, selectedPanelControls.panelAngleCode) || '未提供'}</div>
-                    <div className="truncate"><span className="text-zinc-500">情感:</span> {displayControl(selectedPanelControls.emotionText, selectedPanelControls.emotionCode) || '未提供'}</div>
-                    <div className="truncate"><span className="text-zinc-500">氛围:</span> {displayControl(selectedPanelControls.atmosphereText, selectedPanelControls.atmosphereCode) || '未提供'}</div>
-                  </div>
-                  {(referencedCharacters.length > 0 || referencedItems.length > 0 || referencedLocation) && (
-                    <div className="pt-1 border-t border-zinc-800 flex flex-wrap gap-1.5 text-[11px]">
-                      {referencedCharacters.map((c) => <span key={c.id} className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{c.name}</span>)}
-                      {referencedItems.map((i) => <span key={i.id} className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{i.name}</span>)}
-                      {referencedLocation && <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{referencedLocation.name}</span>}
-                    </div>
-                  )}
-                </div>
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2.5 space-y-2 h-full">
+              <div className="text-[11px] text-zinc-500">Controls</div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-zinc-300">
+                <div className="truncate"><span className="text-zinc-500">景别:</span> {displayControl(selectedPanelControls.panelSizeText, selectedPanelControls.panelSizeCode) || '未提供'}</div>
+                <div className="truncate"><span className="text-zinc-500">角度:</span> {displayControl(selectedPanelControls.panelAngleText, selectedPanelControls.panelAngleCode) || '未提供'}</div>
+                <div className="truncate"><span className="text-zinc-500">情感:</span> {displayControl(selectedPanelControls.emotionText, selectedPanelControls.emotionCode) || '未提供'}</div>
+                <div className="truncate"><span className="text-zinc-500">氛围:</span> {displayControl(selectedPanelControls.atmosphereText, selectedPanelControls.atmosphereCode) || '未提供'}</div>
               </div>
-            ) : (
-              <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/20 p-3 text-xs text-zinc-500">
-                Select panel, then click <span className="text-zinc-300">Apply</span> to preview prompt and controls.
-              </div>
-            )}
-          </>
+              {(referencedCharacters.length > 0 || referencedItems.length > 0 || referencedLocation) && (
+                <div className="pt-1 border-t border-zinc-800 flex flex-wrap gap-1.5 text-[11px]">
+                  {referencedCharacters.map((c) => <span key={c.id} className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{c.name}</span>)}
+                  {referencedItems.map((i) => <span key={i.id} className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{i.name}</span>)}
+                  {referencedLocation && <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 border border-zinc-700">{referencedLocation.name}</span>}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-950/20 p-3 text-xs text-zinc-500">
+            Choose a panel, then click <span className="text-zinc-300">Use</span>.
+          </div>
         )}
       </div>
     </section>
@@ -1666,55 +1833,43 @@ function GenerationDockMainPanel({
   generationIntent,
   hasStoryPanels,
   onSetIntent,
-  onToggleProfile,
-  profileEnabled,
-  isProfileOpen,
+  useProjectProfile,
+  onUseProjectProfileChange,
+  showEffectivePreview,
+  onToggleEffectivePreview,
   promptBarProps,
-  promptProfileDockVisible,
-  promptProfilePanelProps,
-  promptProfileDockClassName,
 }: {
   sectionClassName: string
   mode: GenerationMode
   generationIntent: GenerationIntent
   hasStoryPanels: boolean
   onSetIntent: (intent: GenerationIntent) => void
-  onToggleProfile: () => void
-  profileEnabled: boolean
-  isProfileOpen: boolean
+  useProjectProfile: boolean
+  onUseProjectProfileChange: (v: boolean) => void
+  showEffectivePreview: boolean
+  onToggleEffectivePreview: () => void
   promptBarProps: React.ComponentProps<typeof PromptBar>
-  promptProfileDockVisible: boolean
-  promptProfilePanelProps: React.ComponentProps<typeof PromptProfilePanel>
-  promptProfileDockClassName?: string
 }) {
+  const showHeader = true
+  const showPanelModeToggle = mode === 'video'
   return (
     <div className={`${sectionClassName} h-full flex flex-col`}>
       <section className="flex-1 min-h-0">
-        {mode === 'video' && (
+        {showHeader && (
           <GenerationHeader
             generationIntent={generationIntent}
             hasStoryPanels={hasStoryPanels}
+            showPanelModeToggle={showPanelModeToggle}
             onSetIntent={onSetIntent}
-            onToggleProfile={onToggleProfile}
-            profileEnabled={profileEnabled}
-            isProfileOpen={isProfileOpen}
+            useProjectProfile={useProjectProfile}
+            onUseProjectProfileChange={onUseProjectProfileChange}
+            showEffectivePreview={showEffectivePreview}
+            onToggleEffectivePreview={onToggleEffectivePreview}
           />
-        )}
-        {mode !== 'video' && (
-          <div className="flex items-center justify-center">
-            <ProfileToggleButton
-              profileEnabled={profileEnabled}
-              isOpen={isProfileOpen}
-              onToggle={onToggleProfile}
-            />
-          </div>
         )}
 
         <PromptBar {...promptBarProps} />
       </section>
-      <PromptProfileDock visible={promptProfileDockVisible} className={promptProfileDockClassName}>
-        <PromptProfilePanel {...promptProfilePanelProps} />
-      </PromptProfileDock>
     </div>
   )
 }
@@ -1779,7 +1934,6 @@ export function GenSpace() {
     settings: { ...DEFAULT_VIDEO_SETTINGS },
   }))
   const [panelPromptSource, setPanelPromptSource] = useState<PanelPromptSource>('shotTimelineAuto')
-  const [panelPromptMergePolicy, setPanelPromptMergePolicy] = useState<PanelPromptMergePolicy>('force')
   const [freeForm, setFreeForm] = useState<FreeGenerationFormState>(() => ({
     prompt: '',
     inputImage: null,
@@ -1797,17 +1951,13 @@ export function GenSpace() {
   const [turnaroundCharacterDescription, setTurnaroundCharacterDescription] = useState('')
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null)
   const [showCharacterManager, setShowCharacterManager] = useState(false)
-  const [showTemplatePreview, setShowTemplatePreview] = useState(false)
   const [showTurnaroundHistory, setShowTurnaroundHistory] = useState(false)
   const [showTurnaroundSheetFullscreen, setShowTurnaroundSheetFullscreen] = useState(false)
-  const [showPromptProfileDrawer, setShowPromptProfileDrawer] = useState(false)
-  const [showPanelStudioExpanded, setShowPanelStudioExpanded] = useState(true)
-  const [showPromptProfilePanel, setShowPromptProfilePanel] = useState(false)
-  const [promptProfileEditorMode, setPromptProfileEditorMode] = useState<'simple' | 'advanced'>('simple')
-  const [disablePromptProfileOnce, setDisablePromptProfileOnce] = useState(false)
+  const [useProjectProfile, setUseProjectProfile] = useState(true)
+  const [showEffectivePreview, setShowEffectivePreview] = useState(false)
   const [turnaroundStyle, setTurnaroundStyle] = useState<TurnaroundStylePreset>('realistic')
   const [turnaroundBackground, setTurnaroundBackground] = useState<TurnaroundBackgroundPreset>('neutral-gray')
-  const [turnaroundLocks, setTurnaroundLocks] = useState<TurnaroundLockOption[]>(['hair', 'outfit', 'palette', 'body'])
+  const turnaroundLocks = TURNAROUND_LOCK_PRESET
   const [turnaroundSheetDraft, setTurnaroundSheetDraft] = useState<TurnaroundDraftAsset | null>(null)
   const [turnaroundGenerating, setTurnaroundGenerating] = useState(false)
   const [turnaroundSaving, setTurnaroundSaving] = useState(false)
@@ -1854,13 +2004,18 @@ export function GenSpace() {
   const selectedPanelId = panelForm.panelId
   const {
     promptProfile: projectPromptProfile,
-    patchPromptProfile,
-    patchPromptProfileBlock,
   } = useProjectPromptProfileEditor({
     currentProjectId,
     promptProfile: currentProject?.promptProfile,
     updateProjectPromptProfile,
   })
+  const turnaroundStyleRules = useMemo(() => {
+    const rules = normalizeTurnaroundStyleRules(appSettings.turnaroundStyleRules)
+    if (turnaroundStyle && !rules.some((rule) => rule.id === turnaroundStyle)) {
+      return [{ id: turnaroundStyle, label: turnaroundStyle, prompt: turnaroundStyle }, ...rules]
+    }
+    return rules
+  }, [appSettings.turnaroundStyleRules, turnaroundStyle])
   const composePromptForRun = useCallback((
     basePrompt: string,
     target: 'image' | 'video' | 'turnaround',
@@ -1869,19 +2024,21 @@ export function GenSpace() {
       basePrompt,
       target,
       profile: projectPromptProfile,
-      disableProfile: disablePromptProfileOnce,
+      disableProfile: !useProjectProfile,
     })
     generationPromptMetaRef.current = {
       effectivePrompt: composed.prompt,
       effectiveNegativePrompt: composed.negativePrompt,
       usedProfile: composed.usedProfile,
       wasTrimmed: composed.wasTrimmed,
-      profileDisabledForRun: disablePromptProfileOnce,
+      profileDisabledForRun: !useProjectProfile,
       promptProfileSnapshot: projectPromptProfile,
     }
     return composed
-  }, [projectPromptProfile, disablePromptProfileOnce])
-  const effectiveGenerationIntent: GenerationIntent = mode === 'image' ? 'free' : generationIntent
+  }, [projectPromptProfile, useProjectProfile])
+  const effectiveGenerationIntent: GenerationIntent = (
+    mode === 'image' || mode === 'turnaround' || mode === 'retake'
+  ) ? 'free' : generationIntent
   const prompt = effectiveGenerationIntent === 'panel' ? panelForm.prompt : freeForm.prompt
   const inputImage = effectiveGenerationIntent === 'panel' ? panelForm.inputImage : freeForm.inputImage
   const endFrameImage = effectiveGenerationIntent === 'panel' ? panelForm.endFrameImage : freeForm.endFrameImage
@@ -2212,14 +2369,6 @@ export function GenSpace() {
   }, [generationIntent])
 
   useEffect(() => {
-    setPanelPromptMergePolicy((prev) => {
-      if (panelPromptSource === 'shotTimelineAuto' && prev === 'force') return 'non_overwrite'
-      if (panelPromptSource === 'action' && prev === 'source_only') return 'force'
-      return prev
-    })
-  }, [panelPromptSource])
-
-  useEffect(() => {
     if (!inputImage && endFrameImage) {
       setEndFrameImage(null)
     }
@@ -2234,8 +2383,9 @@ export function GenSpace() {
     const effective = buildEffectivePanelPrompt(
       panel,
       panelPromptSource,
-      panelPromptMergePolicy,
+      defaultMergePolicyForSource(panelPromptSource),
       controlsFromPanel(panel),
+      { allowFallbackActionDefault: true },
     )
     setPrompt(effective.finalPrompt)
     lastAppliedPanelPromptRef.current = effective.finalPrompt.trim() || null
@@ -2247,7 +2397,6 @@ export function GenSpace() {
     }
   }, [
     currentProject?.assets,
-    panelPromptMergePolicy,
     panelPromptSource,
     storyPanels,
     setInputImage,
@@ -2635,7 +2784,6 @@ export function GenSpace() {
           effectiveNegativePrompt,
           normalizedReferenceImagePaths,
         )
-        setDisablePromptProfileOnce(false)
         return
       }
 
@@ -2664,7 +2812,6 @@ export function GenSpace() {
         effectiveVideoReferenceMode,
         effectiveVideoReferenceMode === 'multi_reference' ? normalizedReferenceImagePaths : [],
       )
-      setDisablePromptProfileOnce(false)
     }
 
     if (effectiveGenerationIntent === 'panel') {
@@ -2678,8 +2825,9 @@ export function GenSpace() {
         ? buildEffectivePanelPrompt(
           selectedPanel,
           panelPromptSource,
-          panelPromptMergePolicy,
+          defaultMergePolicyForSource(panelPromptSource),
           selectedPanelControls,
+          { allowFallbackActionDefault: true },
         )
         : null
       const currentPrompt = prompt.trim()
@@ -2870,8 +3018,9 @@ export function GenSpace() {
     const promptSelection = buildEffectivePanelPrompt(
       panel,
       panelPromptSource,
-      panelPromptMergePolicy,
+      defaultMergePolicyForSource(panelPromptSource),
       selectedPanelControls,
+      { allowFallbackActionDefault: true },
     )
     setPrompt(promptSelection.finalPrompt)
     lastAppliedPanelPromptRef.current = promptSelection.finalPrompt.trim() || null
@@ -2888,7 +3037,6 @@ export function GenSpace() {
   }, [
     currentProject?.assets,
     notifyGlobal,
-    panelPromptMergePolicy,
     panelPromptSource,
     selectedPanelControls,
   ])
@@ -2908,12 +3056,6 @@ export function GenSpace() {
     setSelectedCharacterId(characterEntries[0].id)
   }, [characterEntries, selectedCharacterId])
 
-  const toggleTurnaroundLock = useCallback((lock: TurnaroundLockOption) => {
-    setTurnaroundLocks((prev) => (
-      prev.includes(lock) ? prev.filter((item) => item !== lock) : [...prev, lock]
-    ))
-  }, [])
-
   const generateTurnaroundSheet = useCallback(async () => {
     if (!currentProjectId || !selectedCharacter) return null
     const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter)
@@ -2925,8 +3067,10 @@ export function GenSpace() {
     const sheetPrompt = buildTurnaroundPrompt({
       basePrompt,
       style: turnaroundStyle,
+      styleRules: turnaroundStyleRules,
       background: turnaroundBackground,
       locks: turnaroundLocks,
+      template: projectPromptProfile.turnaroundTemplate,
       referenceHint: selectedCharacter.imageUrl ? `Use ${selectedCharacter.name} reference image` : undefined,
     })
 
@@ -3003,7 +3147,9 @@ export function GenSpace() {
     settings.imageResolution,
     turnaroundBackground,
     turnaroundLocks,
+    turnaroundStyleRules,
     turnaroundStyle,
+    projectPromptProfile.turnaroundTemplate,
   ])
 
   const handleGenerateTurnaroundAll = useCallback(async () => {
@@ -3097,7 +3243,6 @@ export function GenSpace() {
 
     setTurnaroundStyle(version.stylePreset)
     setTurnaroundBackground(version.backgroundPreset)
-    setTurnaroundLocks((version.lockPreset as TurnaroundLockOption[]) || [])
     setTurnaroundSheetDraft({ asset: sheetAsset, prompt: sheetAsset.prompt || '' })
     setTurnaroundQuality({
       passed: version.qualityStatus === 'passed',
@@ -3124,30 +3269,37 @@ export function GenSpace() {
   const promptButtonIcon = isRetakeMode
     ? <Scissors className="h-3.5 w-3.5" />
     : <Sparkles className={`h-3.5 w-3.5 ${promptGenerating ? 'animate-pulse' : ''}`} />
-  const previewBasePrompt = effectiveGenerationIntent === 'panel'
-    ? mergeControlsWithSourcePrompt(prompt, selectedPanelControls, panelPromptMergePolicy).prompt
-    : prompt.trim()
-  const previewTarget = mode === 'image' ? 'image' : mode === 'turnaround' ? 'turnaround' : 'video'
-  const previewComposed = useMemo(() => composeWithPromptProfile({
-    basePrompt: previewBasePrompt,
-    target: previewTarget,
+  const previewComputed = useMemo(() => computeEffectivePromptPreview({
+    mode,
+    prompt,
+    selectedCharacter,
+    turnaroundStyleRules,
+    turnaroundTemplate: projectPromptProfile.turnaroundTemplate,
+    turnaroundStyle,
+    turnaroundBackground,
+    turnaroundLocks,
+    effectiveGenerationIntent,
+    selectedPanel,
+    panelPromptSource,
+    selectedPanelControls,
+    lastAppliedPanelPrompt: lastAppliedPanelPromptRef.current,
     profile: projectPromptProfile,
-    disableProfile: disablePromptProfileOnce,
-  }), [previewBasePrompt, previewTarget, projectPromptProfile, disablePromptProfileOnce])
-  const hideProfileControlsForPanel = effectiveGenerationIntent === 'panel' && !selectedPanelId
-  const profilePreviewReason = useMemo(() => {
-    if (hideProfileControlsForPanel) return 'Select a panel first to preview and configure prompt profile.'
-    if (!previewBasePrompt.trim()) return 'Enter a prompt to preview composed output.'
-    if (!projectPromptProfile.enabled) return 'Project profile is disabled.'
-    if (disablePromptProfileOnce) return 'Profile is disabled for this run.'
-    if (!previewComposed.prompt) return 'Composed prompt is empty. Check profile fields.'
-    return null
-  }, [
-    hideProfileControlsForPanel,
-    previewBasePrompt,
-    projectPromptProfile.enabled,
-    disablePromptProfileOnce,
-    previewComposed.prompt,
+    useProjectProfile,
+  }), [
+    mode,
+    prompt,
+    selectedCharacter,
+    turnaroundStyleRules,
+    projectPromptProfile.turnaroundTemplate,
+    turnaroundStyle,
+    turnaroundBackground,
+    turnaroundLocks,
+    effectiveGenerationIntent,
+    selectedPanel,
+    panelPromptSource,
+    selectedPanelControls,
+    projectPromptProfile,
+    useProjectProfile,
   ])
   const turnaroundSheetUrl = (turnaroundSheetDraft?.asset || latestTurnaroundAsset)?.url || null
   const turnaroundGenerateDisabledReason = !selectedCharacter
@@ -3161,13 +3313,6 @@ export function GenSpace() {
       ? 'Save is in progress.'
       : ''
   const isPanelTwoColumnLayout = mode === 'video' && effectiveGenerationIntent === 'panel'
-  const handleTogglePromptProfile = useCallback(() => {
-    setShowPromptProfileDrawer((prev) => {
-      const next = !prev
-      if (next) setShowPromptProfilePanel(false)
-      return next
-    })
-  }, [])
   const promptBarProps = useMemo<React.ComponentProps<typeof PromptBar>>(() => ({
     mode,
     onModeChange: setMode,
@@ -3186,6 +3331,9 @@ export function GenSpace() {
     onSettingsChange: (nextSettings) => setSettings(applyForcedVideoSettings(nextSettings)),
     shouldVideoGenerateWithApi,
     forceApiGenerations,
+    effectivePromptPreview: previewComputed.prompt,
+    effectivePreviewStatusLabel: previewComputed.statusLabel,
+    showEffectivePreview,
     hideGenerateButton: mode === 'turnaround',
     referenceImageUrls,
     onAddReferenceImage: addReferenceImage,
@@ -3209,58 +3357,25 @@ export function GenSpace() {
     applyForcedVideoSettings,
     shouldVideoGenerateWithApi,
     forceApiGenerations,
+    previewComputed.prompt,
+    previewComputed.statusLabel,
+    showEffectivePreview,
     referenceImageUrls,
     addReferenceImage,
     removeReferenceImage,
-  ])
-  const promptProfilePanelProps = useMemo<React.ComponentProps<typeof PromptProfilePanel>>(() => ({
-    profile: projectPromptProfile,
-    open: showPromptProfilePanel,
-    onOpenChange: setShowPromptProfilePanel,
-    editorMode: promptProfileEditorMode,
-    onEditorModeChange: setPromptProfileEditorMode,
-    disableForRun: disablePromptProfileOnce,
-    onDisableForRunChange: setDisablePromptProfileOnce,
-    onPatchProfile: patchPromptProfile,
-    onPatchProfileBlock: patchPromptProfileBlock,
-    effectivePromptPreview: previewComposed.prompt,
-    effectiveNegativePreview: previewComposed.negativePrompt,
-    previewReason: profilePreviewReason,
-    disabled: hideProfileControlsForPanel,
-    className: 'mt-0 border-transparent bg-transparent p-0',
-  }), [
-    projectPromptProfile,
-    showPromptProfilePanel,
-    setShowPromptProfilePanel,
-    promptProfileEditorMode,
-    setPromptProfileEditorMode,
-    disablePromptProfileOnce,
-    setDisablePromptProfileOnce,
-    patchPromptProfile,
-    patchPromptProfileBlock,
-    previewComposed.prompt,
-    previewComposed.negativePrompt,
-    profilePreviewReason,
-    hideProfileControlsForPanel,
   ])
   const freeApiKeyBubbleProps = useMemo<React.ComponentProps<typeof FreeApiKeyBubble>>(() => ({
     forceApiGenerations,
     hasVolcApiKey: appSettings.hasVolcApiKey,
     isGenerating,
   }), [forceApiGenerations, appSettings.hasVolcApiKey, isGenerating])
-  const togglePanelStudioExpanded = useCallback(() => {
-    setShowPanelStudioExpanded((v) => !v)
-  }, [])
   const mainPanelSectionClassName = isPanelTwoColumnLayout
     ? MAIN_PANEL_CLASS_PANEL
     : MAIN_PANEL_CLASS_DEFAULT
-  const promptProfileDockClassName = isPanelTwoColumnLayout ? 'mt-0' : undefined
   const panelStudioPanelNode = useMemo(() => (
     <PanelStudioPanel
       selectedPanel={selectedPanel}
       selectedPanelBindingStats={selectedPanelBindingStats}
-      expanded={showPanelStudioExpanded}
-      onToggleExpanded={togglePanelStudioExpanded}
       selectedPanelId={selectedPanelId}
       onSelectPanelId={setSelectedPanelId}
       storyPanels={storyPanels}
@@ -3268,8 +3383,6 @@ export function GenSpace() {
       onUseAction={applyPanelToPrompt}
       promptSource={panelPromptSource}
       onPromptSourceChange={setPanelPromptSource}
-      mergePolicy={panelPromptMergePolicy}
-      onMergePolicyChange={setPanelPromptMergePolicy}
       selectedPanelControls={selectedPanelControls}
       referencedCharacters={referencedCharacters}
       referencedItems={referencedItems}
@@ -3278,8 +3391,6 @@ export function GenSpace() {
   ), [
     selectedPanel,
     selectedPanelBindingStats,
-    showPanelStudioExpanded,
-    togglePanelStudioExpanded,
     selectedPanelId,
     setSelectedPanelId,
     storyPanels,
@@ -3287,8 +3398,6 @@ export function GenSpace() {
     applyPanelToPrompt,
     panelPromptSource,
     setPanelPromptSource,
-    panelPromptMergePolicy,
-    setPanelPromptMergePolicy,
     selectedPanelControls,
     referencedCharacters,
     referencedItems,
@@ -3301,13 +3410,11 @@ export function GenSpace() {
       generationIntent={generationIntent}
       hasStoryPanels={hasStoryPanels}
       onSetIntent={setGenerationIntent}
-      onToggleProfile={handleTogglePromptProfile}
-      profileEnabled={projectPromptProfile.enabled}
-      isProfileOpen={showPromptProfileDrawer}
+      useProjectProfile={useProjectProfile}
+      onUseProjectProfileChange={setUseProjectProfile}
+      showEffectivePreview={showEffectivePreview}
+      onToggleEffectivePreview={() => setShowEffectivePreview((v) => !v)}
       promptBarProps={promptBarProps}
-      promptProfileDockVisible={showPromptProfileDrawer}
-      promptProfilePanelProps={promptProfilePanelProps}
-      promptProfileDockClassName={promptProfileDockClassName}
     />
   ), [
     mainPanelSectionClassName,
@@ -3315,12 +3422,11 @@ export function GenSpace() {
     generationIntent,
     hasStoryPanels,
     setGenerationIntent,
-    handleTogglePromptProfile,
-    projectPromptProfile.enabled,
-    showPromptProfileDrawer,
+    useProjectProfile,
+    setUseProjectProfile,
+    showEffectivePreview,
+    setShowEffectivePreview,
     promptBarProps,
-    promptProfilePanelProps,
-    promptProfileDockClassName,
   ])
   
   // Close size menu on click outside
@@ -3633,9 +3739,11 @@ export function GenSpace() {
                     onChange={(e) => setTurnaroundStyle(e.target.value as TurnaroundStylePreset)}
                     className="bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
                   >
-                    <option value="realistic">写实</option>
-                    <option value="anime">动画</option>
-                    <option value="illustration">插画</option>
+                    {turnaroundStyleRules.map((styleRule) => (
+                      <option key={styleRule.id} value={styleRule.id}>
+                        {resolveTurnaroundStyleDisplay(styleRule.id, turnaroundStyleRules)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -3713,44 +3821,7 @@ export function GenSpace() {
                 </div>
               )}
 
-              <div className="mt-3 flex flex-wrap gap-2">
-                {TURNAROUND_LOCK_OPTIONS.map((lock) => {
-                  const selected = turnaroundLocks.includes(lock)
-                  return (
-                    <button
-                      key={lock}
-                      onClick={() => toggleTurnaroundLock(lock)}
-                      className={`px-2 py-1 rounded-full text-[11px] border transition-colors ${
-                        selected
-                          ? 'border-blue-500 bg-blue-500/20 text-blue-200'
-                          : 'border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-zinc-200'
-                      }`}
-                    >
-                      {lock}
-                    </button>
-                  )
-                })}
-              </div>
-
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => setShowTemplatePreview((prev) => !prev)}
-                  className="px-2.5 py-1 rounded border border-zinc-700 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors flex items-center gap-1"
-                >
-                  <ChevronUp className={`h-3 w-3 transition-transform ${showTemplatePreview ? '' : 'rotate-180'}`} />
-                  Prompt Template
-                </button>
-                <button
-                  onClick={() => setTurnaroundBasePrompt(selectedCharacter)}
-                  disabled={!selectedCharacter}
-                  className={`px-2.5 py-1 rounded border text-[11px] transition-colors ${
-                    selectedCharacter
-                      ? 'border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500'
-                      : 'border-zinc-800 text-zinc-600 cursor-not-allowed'
-                  }`}
-                >
-                  Reset base prompt
-                </button>
                 {turnaroundQuality && (
                   <div className={`px-2 py-1 rounded text-[11px] border ${
                     turnaroundQuality.passed
@@ -3761,32 +3832,11 @@ export function GenSpace() {
                   </div>
                 )}
               </div>
-
-              {showTemplatePreview && (
-                <div className="mt-2 rounded-md border border-zinc-800 bg-zinc-950/50 p-3 text-[11px] text-zinc-400 space-y-1">
-                  <div><span className="text-zinc-500">center</span>: front + side + back full body</div>
-                  <div><span className="text-zinc-500">top-left</span>: face close-up</div>
-                  <div><span className="text-zinc-500">bottom-left</span>: outfit material detail</div>
-                  <div><span className="text-zinc-500">right</span>: props/accessory detail</div>
-                </div>
-              )}
             </div>
 
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
               <div className="flex items-center justify-between mb-2">
                 <h4 className="text-sm font-medium text-zinc-200 uppercase">Character Sheet</h4>
-                <button
-                  onClick={() => { void handleGenerateTurnaroundAll() }}
-                  disabled={!selectedCharacter || turnaroundGenerating}
-                  title={turnaroundGenerateDisabledReason || undefined}
-                  className={`px-2 py-1 rounded text-[10px] border transition-colors ${
-                    selectedCharacter && !turnaroundGenerating
-                      ? 'border-zinc-600 text-zinc-300 hover:text-white hover:border-zinc-400'
-                      : 'border-zinc-800 text-zinc-600 cursor-not-allowed'
-                  }`}
-                >
-                  Regenerate Sheet
-                </button>
               </div>
               <div className="rounded-lg bg-zinc-950 border border-zinc-800 overflow-hidden flex items-center justify-center h-[min(66vh,820px)]">
                 {turnaroundSheetUrl ? (

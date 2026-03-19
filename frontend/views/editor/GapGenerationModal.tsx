@@ -4,12 +4,9 @@ import {
   Loader2, Sparkles, RefreshCw, Info
 } from 'lucide-react'
 import { SettingsPanel } from '../../components/SettingsPanel'
-import { PromptProfilePanel } from '../../components/PromptProfilePanel'
 import type { GenerationSettings } from '../../components/SettingsPanel'
 import type { GenerationMode } from '../../components/ModeTabs'
 import { sanitizeForcedApiVideoSettings } from '../../lib/api-video-options'
-import type { PromptProfile } from '../../types/project'
-import type { PromptProfileBlockField, PromptProfileBlockName } from '../../lib/prompt-profile'
 
 interface TimelineGap {
   trackIndex: number
@@ -53,17 +50,7 @@ interface GapGenerationModalProps {
   setGapApplyAudioToTrack: (v: boolean) => void
   usePromptProfileForGap: boolean
   setUsePromptProfileForGap: (v: boolean) => void
-  disableGapProfileForRun: boolean
-  setDisableGapProfileForRun: (v: boolean) => void
-  effectivePromptPreview: string
-  effectiveNegativePreview: string
-  projectPromptProfile: PromptProfile
-  patchPromptProfile: (patch: Partial<PromptProfile>) => void
-  patchPromptProfileBlock: (
-    block: PromptProfileBlockName,
-    key: PromptProfileBlockField,
-    value: string,
-  ) => void
+  composedPrompt: string
   regenerateSuggestion: () => void
   gapSuggestionError?: boolean
   gapSuggestionNoApiKey?: boolean
@@ -96,13 +83,7 @@ export function GapGenerationModal({
   setGapApplyAudioToTrack,
   usePromptProfileForGap,
   setUsePromptProfileForGap,
-  disableGapProfileForRun,
-  setDisableGapProfileForRun,
-  effectivePromptPreview,
-  effectiveNegativePreview,
-  projectPromptProfile,
-  patchPromptProfile,
-  patchPromptProfileBlock,
+  composedPrompt,
   regenerateSuggestion,
   gapSuggestionError,
   gapSuggestionNoApiKey,
@@ -113,7 +94,6 @@ export function GapGenerationModal({
 
   const isVideoMode = gapGenerateMode === 'text-to-video' || gapGenerateMode === 'image-to-video'
   const isImageMode = gapGenerateMode === 'text-to-image'
-  const profileTarget = isImageMode ? 'image' : 'video'
 
   const gapImageUrl = useMemo(() => {
     if (!gapImageFile) return null
@@ -148,8 +128,6 @@ export function GapGenerationModal({
   const [endFrameEnabled, setEndFrameEnabled] = useState(false)
   const [startFrameOverride, setStartFrameOverride] = useState<string | null>(null)
   const [endFrameOverride, setEndFrameOverride] = useState<string | null>(null)
-  const [showPromptProfilePanel, setShowPromptProfilePanel] = useState(false)
-  const [promptProfileEditorMode, setPromptProfileEditorMode] = useState<'simple' | 'advanced'>('simple')
   const startFrameInputRef = useRef<HTMLInputElement>(null)
   const endFrameInputRef = useRef<HTMLInputElement>(null)
 
@@ -162,28 +140,6 @@ export function GapGenerationModal({
 
   const displayedBeforeFrame = startFrameOverride ?? gapBeforeFrame
   const displayedAfterFrame = endFrameOverride ?? gapAfterFrame
-  const profilePreviewReason = useMemo(() => {
-    if (!gapPrompt.trim()) return 'Enter a prompt to preview composed output.'
-    if (!usePromptProfileForGap) return 'Project profile is disabled for gap generation.'
-    if (!projectPromptProfile.enabled) return 'Project profile is disabled.'
-    if ((profileTarget === 'image' && !projectPromptProfile.applyTo.image)
-      || (profileTarget === 'video' && !projectPromptProfile.applyTo.video)) {
-      return `Project profile does not apply to ${profileTarget} generation.`
-    }
-    if (disableGapProfileForRun) return 'Profile is disabled for this run.'
-    if (!effectivePromptPreview.trim()) return 'Composed prompt is empty. Check profile fields.'
-    return null
-  }, [
-    gapPrompt,
-    usePromptProfileForGap,
-    projectPromptProfile.enabled,
-    projectPromptProfile.applyTo.image,
-    projectPromptProfile.applyTo.video,
-    profileTarget,
-    disableGapProfileForRun,
-    effectivePromptPreview,
-  ])
-
   useEffect(() => {
     if (!isVideoMode || !shouldVideoGenerateWithApi) return
     const sanitized = sanitizeForcedApiVideoSettings(gapSettings, { hasAudio: gapSettings.audio })
@@ -476,22 +432,9 @@ export function GapGenerationModal({
                 />
                 Use project prompt profile
               </label>
-
-              <PromptProfilePanel
-                profile={projectPromptProfile}
-                open={showPromptProfilePanel}
-                onOpenChange={setShowPromptProfilePanel}
-                editorMode={promptProfileEditorMode}
-                onEditorModeChange={setPromptProfileEditorMode}
-                disableForRun={disableGapProfileForRun}
-                onDisableForRunChange={setDisableGapProfileForRun}
-                onPatchProfile={patchPromptProfile}
-                onPatchProfileBlock={patchPromptProfileBlock}
-                effectivePromptPreview={effectivePromptPreview}
-                effectiveNegativePreview={effectiveNegativePreview}
-                previewReason={profilePreviewReason}
-                disabled={!usePromptProfileForGap}
-              />
+              <p className="text-[10px] text-zinc-500 px-0.5">
+                Edit profile in Project Settings.
+              </p>
 
               {/* Settings */}
               <div className="[&_select]:h-8 [&_select]:text-xs [&_select]:py-1 [&_label]:text-[10px] [&_label]:mb-1">
@@ -572,7 +515,7 @@ export function GapGenerationModal({
                   startFrameSrc: displayedBeforeFrame,
                   endFrameSrc: displayedAfterFrame,
                 })}
-                disabled={isRegenerating || !effectivePromptPreview.trim()}
+                disabled={isRegenerating || !composedPrompt.trim()}
                 className="px-4 py-1.5 rounded-md bg-blue-600 text-white text-sm hover:bg-blue-500 transition-colors font-medium disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1.5"
               >
                 {isRegenerating ? (

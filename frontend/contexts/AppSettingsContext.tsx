@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { backendFetch, resetBackendCredentials } from '../lib/backend'
+import type { TurnaroundStyleRule } from '../types/project'
+import { DEFAULT_TURNAROUND_STYLE_RULES, normalizeTurnaroundStyleRules } from '../lib/turnaround-template'
 import {
   getStoriaSessionStatus,
   setStoriaRuntimeBaseUrl,
@@ -32,6 +34,7 @@ export interface AppSettings {
   storiaBaseUrl: string
   seedLocked: boolean
   lockedSeed: number
+  turnaroundStyleRules: TurnaroundStyleRule[]
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -51,6 +54,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   storiaBaseUrl: '',
   seedLocked: false,
   lockedSeed: 42,
+  turnaroundStyleRules: [...DEFAULT_TURNAROUND_STYLE_RULES],
 }
 
 type BackendProcessStatus = 'alive' | 'restarting' | 'dead'
@@ -109,6 +113,7 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     storiaBaseUrl: data.storiaBaseUrl ?? DEFAULT_APP_SETTINGS.storiaBaseUrl,
     seedLocked: data.seedLocked ?? DEFAULT_APP_SETTINGS.seedLocked,
     lockedSeed: data.lockedSeed ?? DEFAULT_APP_SETTINGS.lockedSeed,
+    turnaroundStyleRules: normalizeTurnaroundStyleRules(data.turnaroundStyleRules),
   }
 }
 

@@ -22,6 +22,7 @@ export interface PromptProfilePanelProps {
   disabled?: boolean
   extraToggles?: ReactNode
   className?: string
+  showDisableForRunToggle?: boolean
 }
 
 export function PromptProfilePanel({
@@ -40,6 +41,7 @@ export function PromptProfilePanel({
   disabled = false,
   extraToggles,
   className = '',
+  showDisableForRunToggle = true,
 }: PromptProfilePanelProps) {
   return (
     <div className={`mt-2 rounded-xl border bg-zinc-900/60 p-2.5 text-xs ${
@@ -53,16 +55,18 @@ export function PromptProfilePanel({
         >
           Prompt Profile Settings {profile.enabled ? '(enabled)' : '(disabled)'}
         </button>
-        <label className="inline-flex items-center gap-1.5 text-zinc-400">
-          <input
-            type="checkbox"
-            checked={disableForRun}
-            onChange={(e) => onDisableForRunChange(e.target.checked)}
-            disabled={disabled}
-            className="rounded border-zinc-700 bg-zinc-950 disabled:opacity-40"
-          />
-          Disable for this run
-        </label>
+        {showDisableForRunToggle && (
+          <label className="inline-flex items-center gap-1.5 text-zinc-400">
+            <input
+              type="checkbox"
+              checked={disableForRun}
+              onChange={(e) => onDisableForRunChange(e.target.checked)}
+              disabled={disabled}
+              className="rounded border-zinc-700 bg-zinc-950 disabled:opacity-40"
+            />
+            Disable for this run
+          </label>
+        )}
       </div>
 
       {!open && (
@@ -150,6 +154,7 @@ export function PromptProfilePanel({
                   </select>
                 </label>
                 <div className="flex flex-wrap gap-3 text-zinc-400">
+                  <span className="text-zinc-500">Apply to</span>
                   <label className="inline-flex items-center gap-1.5">
                     <input
                       type="checkbox"

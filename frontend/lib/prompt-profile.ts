@@ -1,4 +1,7 @@
 import type { PromptProfile, PromptProfileBlock, PromptProfileTarget } from '../types/project'
+import {
+  DEFAULT_TURNAROUND_PROMPT_TEMPLATE,
+} from './turnaround-template'
 
 const POSITIVE_HARD_LIMIT = 4000
 const NEGATIVE_HARD_LIMIT = 2000
@@ -97,6 +100,7 @@ export function createDefaultPromptProfile(): PromptProfile {
       positiveSuffix: '',
       negativePrompt: '',
     },
+    turnaroundTemplate: { ...DEFAULT_TURNAROUND_PROMPT_TEMPLATE },
   }
 }
 
@@ -130,6 +134,12 @@ export function normalizePromptProfile(input?: PromptProfile | null): PromptProf
       positivePrefix: cleanText(input.turnaroundOverride?.positivePrefix),
       positiveSuffix: cleanText(input.turnaroundOverride?.positiveSuffix),
       negativePrompt: cleanText(input.turnaroundOverride?.negativePrompt),
+    },
+    turnaroundTemplate: {
+      center: cleanText(input.turnaroundTemplate?.center) || defaults.turnaroundTemplate.center,
+      topLeft: cleanText(input.turnaroundTemplate?.topLeft) || defaults.turnaroundTemplate.topLeft,
+      bottomLeft: cleanText(input.turnaroundTemplate?.bottomLeft) || defaults.turnaroundTemplate.bottomLeft,
+      right: cleanText(input.turnaroundTemplate?.right) || defaults.turnaroundTemplate.right,
     },
   }
 }

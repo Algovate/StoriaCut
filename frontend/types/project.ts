@@ -8,6 +8,19 @@ export interface PromptProfileBlock {
   negativePrompt?: string
 }
 
+export interface TurnaroundPromptTemplate {
+  center: string
+  topLeft: string
+  bottomLeft: string
+  right: string
+}
+
+export interface TurnaroundStyleRule {
+  id: string
+  label: string
+  prompt: string
+}
+
 export interface PromptProfile {
   enabled: boolean
   mode: 'append' | 'replace'
@@ -16,6 +29,7 @@ export interface PromptProfile {
   imageOverride?: PromptProfileBlock
   videoOverride?: PromptProfileBlock
   turnaroundOverride?: PromptProfileBlock
+  turnaroundTemplate: TurnaroundPromptTemplate
 }
 
 // Parameters needed to regenerate a panel
@@ -92,7 +106,7 @@ export interface ResourceLibraryEntry {
 
 export type TurnaroundView = 'front' | 'side' | 'back'
 
-export type TurnaroundStylePreset = 'realistic' | 'anime' | 'illustration'
+export type TurnaroundStylePreset = string
 
 export type TurnaroundBackgroundPreset = 'neutral-gray' | 'solid-white' | 'studio-gradient'
 
@@ -580,7 +594,7 @@ export interface Project {
 }
 
 export type ViewType = 'home' | 'project' | 'playground'
-export type ProjectTab = 'gen-space' | 'video-editor' | 'character-library'
+export type ProjectTab = 'gen-space' | 'video-editor' | 'character-library' | 'project-settings'
 
 // Default tracks for new timelines
 export const DEFAULT_TRACKS: Track[] = [
