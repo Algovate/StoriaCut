@@ -1,0 +1,85 @@
+{
+  "id": "ep-001",
+  "name": "Midnight Platform",
+  "characters": [
+    {
+      "id": "char-lina",
+      "name": "Lina",
+      "description": "Investigative journalist, calm under pressure",
+      "tags": ["lead", "female", "modern"]
+    },
+    {
+      "id": "char-conductor",
+      "name": "Old Conductor",
+      "description": "Mysterious station staff with a lantern",
+      "tags": ["supporting", "mystery"]
+    }
+  ],
+  "locations": [
+    {
+      "id": "loc-platform-9",
+      "name": "Platform 9",
+      "description": "Abandoned train platform at night"
+    }
+  ],
+  "items": [
+    {
+      "id": "item-lantern",
+      "name": "Rusty Lantern",
+      "description": "Warm light source with flicker"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene-1",
+      "name": "Arrival",
+      "order": 1,
+      "locationId": "loc-platform-9",
+      "description": "Lina arrives and scans the empty station",
+      "shots": [
+        {
+          "id": "shot-1",
+          "order": 1,
+          "title": "Wide Establishing",
+          "action": "A wide cinematic shot of an empty train platform at midnight, fog drifting across the tracks.",
+          "dialogue": "",
+          "emotion": "unease",
+          "duration": 5,
+          "cameraType": "wide",
+          "cameraMotion": "slow-dolly-in"
+        },
+        {
+          "id": "shot-2",
+          "order": 2,
+          "title": "Lina Close-up",
+          "action": "Close-up of Lina turning as she hears a distant metallic sound, eyes alert.",
+          "dialogue": "Did anyone else hear that?",
+          "emotion": "suspicious",
+          "duration": 4,
+          "cameraType": "close-up",
+          "cameraMotion": "handheld-subtle"
+        }
+      ]
+    },
+    {
+      "id": "scene-2",
+      "name": "The Signal",
+      "order": 2,
+      "locationId": "loc-platform-9",
+      "description": "A lantern appears at the far end of the platform",
+      "shots": [
+        {
+          "id": "shot-3",
+          "order": 1,
+          "title": "Lantern Reveal",
+          "action": "A distant lantern ignites at the end of the platform, casting warm light through cold fog.",
+          "dialogue": "",
+          "emotion": "mystery",
+          "duration": 6,
+          "cameraType": "telephoto",
+          "cameraMotion": "zoom-in"
+        }
+      ]
+    }
+  ]
+}
