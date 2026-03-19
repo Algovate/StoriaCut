@@ -1,186 +1,74 @@
-# LTX Desktop
+# StoriaCut
 
-LTX Desktop is an open-source desktop app for generating videos with LTX models — locally on supported Windows NVIDIA GPUs, with an API mode for unsupported hardware and macOS.
+StoriaCut 是一个基于 Electron 的 AI 视频生成桌面应用，采用三层架构：
 
-> **Status: Beta.** Expect breaking changes.
-> Frontend architecture is under active refactor; large UI PRs may be declined for now (see [`CONTRIBUTING.md`](docs/CONTRIBUTING.md)).
+- `frontend/`：React + TypeScript 渲染层
+- `electron/`：桌面主进程与 IPC 桥接
+- `backend/`：FastAPI + PyTorch 推理服务
 
-## Features
+## 环境要求
 
-- Text-to-video generation
-- Image-to-video generation
-- Audio-to-video generation
-- Video edit generation (Retake)
-- Video Editor Interface
-- Video Editing Projects
-
-## Local vs API mode
-
-| Platform / hardware | Generation mode | Notes |
-| --- | --- | --- |
-| Windows + CUDA GPU with **≥32GB VRAM** | Local generation | Downloads model weights locally |
-| Windows (no CUDA, <32GB VRAM, or unknown VRAM) | API-only | **LTX API key required** |
-| macOS (Apple Silicon builds) | API-only | **LTX API key required** |
-| Linux | Not officially supported | No official builds |
-
-In API-only mode, available resolutions/durations may be limited to what the API supports.
-
-## System requirements
-
-### Windows (local generation)
-
-- Windows 10/11 (x64)
-- NVIDIA GPU with CUDA support and **≥32GB VRAM** (more is better)
-- 16GB+ RAM (32GB recommended)
-- Plenty of free disk space for model weights and outputs
-
-### macOS (API-only)
-
-- Apple Silicon (arm64)
-- macOS 13+ (Ventura)
-- Stable internet connection
-
-## Install
-
-1. Download the latest installer from GitHub Releases: [Releases](../../releases)
-2. Install and launch **LTX Desktop**
-3. Complete first-run setup
-
-## First run & data locations
-
-LTX Desktop stores app data (settings, models, logs) in:
-
-- **Windows:** `%LOCALAPPDATA%\LTXDesktop\`
-- **macOS:** `~/Library/Application Support/LTXDesktop/`
-
-Model weights are downloaded into the `models/` subfolder (this can be large and may take time).
-
-On first launch you may be prompted to review/accept model license terms (license text is fetched from Hugging Face; requires internet).
-
-Text encoding: to generate videos you must configure text encoding:
-
-- **LTX API key** (cloud text encoding) — **text encoding via the API is completely FREE** and highly recommended to speed up inference and save memory. Generate a free API key at the [LTX Console](https://console.ltx.video/). [Read more](https://ltx.io/model/model-blog/ltx-2-better-control-for-real-workflows).
-- **Local Text Encoder** (extra download; enables fully-local operation on supported Windows hardware) — if you don't wish to generate an API key, you can encode text locally via the settings menu.
-
-## API keys, cost, and privacy
-
-### LTX API key
-
-The LTX API is used for:
-
-- **Cloud text encoding and prompt enhancement** — **FREE**; text encoding is highly recommended to speed up inference and save memory
-- API-based video generations (required on macOS and on unsupported Windows hardware) — paid
-- Retake — paid
-
-An LTX API key is required in API-only mode, but optional on Windows local mode if you enable the Local Text Encoder.
-
-Generate a FREE API key at the [LTX Console](https://console.ltx.video/). Text encoding is free; video generation API usage is paid. [Read more](https://ltx.io/model/model-blog/ltx-2-better-control-for-real-workflows).
-
-When you use API-backed features, prompts and media inputs are sent to the API service. Your API key is stored locally in your app data folder — treat it like a secret.
-
-### fal API key (optional)
-
-Used for Z Image Turbo text-to-image generation in API mode. When enabled, image generation requests are sent to fal.ai.
-
-Create an API key in the [fal dashboard](https://fal.ai/dashboard/keys).
-
-### Gemini API key (optional)
-
-Used for AI prompt suggestions. When enabled, prompt context and frames may be sent to Google Gemini.
-
-## Architecture
-
-LTX Desktop is split into three main layers:
-
-- **Renderer (`frontend/`)**: TypeScript + React UI.
-  - Calls the local backend over HTTP at `http://localhost:8000`.
-  - Talks to Electron via the preload bridge (`window.electronAPI`).
-- **Electron (`electron/`)**: TypeScript main process + preload.
-  - Owns app lifecycle and OS integration (file dialogs, native export via ffmpeg, starting/managing the Python backend).
-  - Security: renderer is sandboxed (`contextIsolation: true`, `nodeIntegration: false`).
-- **Backend (`backend/`)**: Python + FastAPI local server.
-  - Orchestrates generation, model downloads, and GPU execution.
-  - Calls external APIs only when API-backed features are used.
-
-```mermaid
-graph TD
-  UI["Renderer (React + TS)"] -->|HTTP: localhost:8000| BE["Backend (FastAPI + Python)"]
-  UI -->|IPC via preload: window.electronAPI| EL["Electron main (TS)"]
-  EL --> OS["OS integration (files, dialogs, ffmpeg, process mgmt)"]
-  BE --> GPU["Local models + GPU (when supported)"]
-  BE --> EXT["External APIs (only for API-backed features)"]
-  EL --> DATA["App data folder (settings/models/logs)"]
-  BE --> DATA
-```
-
-## Development (quickstart)
-
-Prereqs:
-
-- Node.js
-- `uv` (Python package manager)
+- Node.js 18+
+- `pnpm`（项目锁定 `pnpm@10.30.3`）
 - Python 3.12+
-- Git
+- `uv`（用于管理 backend 虚拟环境和依赖）
 
-Setup:
-
-```bash
-# macOS
-pnpm setup:dev:mac
-
-# Windows
-pnpm setup:dev:win
-```
-
-Run:
+## 快速开始（macOS / Linux）
 
 ```bash
+pnpm install
+cd backend && uv sync --extra dev && cd ..
 pnpm dev
 ```
 
-Debug:
+或直接使用项目脚本：
 
 ```bash
-pnpm dev:debug
+pnpm run setup:dev:mac
+pnpm dev
 ```
 
-`dev:debug` starts Electron with inspector enabled and starts the Python backend with `debugpy`.
+## Windows 初始化
 
-Typecheck:
+```powershell
+pnpm install
+cd backend; uv sync --extra dev; cd ..
+pnpm run setup:dev:win
+pnpm dev
+```
+
+## 常用命令
 
 ```bash
-pnpm typecheck
+pnpm dev                 # 启动开发模式（Vite + Electron + Python backend）
+pnpm dev:debug           # 带调试参数启动
+pnpm typecheck           # TS + Python 类型检查
+pnpm typecheck:ts        # 仅 TS
+pnpm typecheck:py        # 仅 Python
+pnpm backend:test        # 后端测试
+pnpm build:frontend      # 前端构建
+pnpm build:mac           # mac 打包
+pnpm build:win           # windows 打包
 ```
 
-Backend tests:
+## 目录结构
 
-```bash
-pnpm backend:test
+```text
+StoriaCut/
+├─ frontend/          # React UI
+├─ electron/          # Electron main/preload
+├─ backend/           # FastAPI + 推理逻辑
+├─ scripts/           # 初始化、构建、打包脚本
+├─ resources/         # 图标/安装器资源
+└─ docs/              # 项目文档
 ```
 
-Building installers:
+## 开发注意事项
 
-- See [`INSTALLER.md`](docs/INSTALLER.md)
-
-## Telemetry
-
-LTX Desktop collects minimal, anonymous usage analytics (app version, platform, and a random installation ID) to help prioritize development. No personal information or generated content is collected. Analytics is enabled by default and can be disabled in **Settings > General > Anonymous Analytics**. See [`TELEMETRY.md`](docs/TELEMETRY.md) for details.
-
-## Docs
-
-- [`INSTALLER.md`](docs/INSTALLER.md) — building installers
-- [`TELEMETRY.md`](docs/TELEMETRY.md) — telemetry and privacy
-- [`STORIA_IMPORT_SETUP.md`](docs/STORIA_IMPORT_SETUP.md) — configure Storia episode import
-- [`backend/architecture.md`](backend/architecture.md) — backend architecture
-
-## Contributing
-
-See [`CONTRIBUTING.md`](docs/CONTRIBUTING.md).
+- 使用 `pnpm`，不要混用 `npm install`，避免锁文件与依赖树冲突。
+- `backend/.venv` 由 `uv sync` 生成；缺失时可能出现 `ModuleNotFoundError: No module named 'torch'`。
+- 后端单独运行 `backend/server_main.py` 需要 `LTX_APP_DATA_DIR`；正常开发请通过 `pnpm dev` 启动，由 Electron 注入环境。
 
 ## License
 
-Apache-2.0 — see [`LICENSE.txt`](LICENSE.txt).
-
-Third-party notices (including model licenses/terms): [`NOTICES.md`](NOTICES.md).
-
-Model weights are downloaded separately and may be governed by additional licenses/terms.
+Apache-2.0
