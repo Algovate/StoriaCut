@@ -132,7 +132,21 @@ export interface CharacterTurnaroundMetadata {
   versions?: CharacterTurnaroundVersion[]
 }
 
+export interface CharacterForm {
+  id: string
+  name: string
+  description?: string
+  tags?: string[]
+  imageAssetId?: string
+  imageUrl?: string
+  turnaround?: CharacterTurnaroundMetadata
+  linkedAssetIds?: string[]
+}
+
 export interface CharacterMetadata {
+  forms?: CharacterForm[]
+  activeFormId?: string
+  // Legacy fields kept for backward-compatible reads/migration.
   turnaround?: CharacterTurnaroundMetadata
   linkedAssetIds?: string[]
   [key: string]: unknown

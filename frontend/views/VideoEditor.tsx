@@ -64,6 +64,7 @@ import { GenerationErrorDialog } from '../components/GenerationErrorDialog'
 import { I2vGenerationModal } from './editor/I2vGenerationModal'
 import { SubtitleTrackStyleEditor } from './editor/SubtitleTrackStyleEditor'
 import { TimelineFilmstrip, isClipInViewport } from './editor/TimelineFilmstrip'
+import { createCharacterAssetNameMap } from '../lib/character-forms'
 
 // Custom scissors cursor SVG for the blade tool (white with dark outline for contrast)
 const SCISSORS_CURSOR_SVG = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='6' cy='6' r='3'/><path d='M8.12 8.12 12 12'/><path d='M20 4 8.12 15.88'/><circle cx='6' cy='18' r='3'/><path d='M14.8 14.8 20 20'/></svg>`
@@ -637,6 +638,8 @@ export function VideoEditor() {
     const scenes = currentProject?.storyPack?.scenes || []
     const toSceneReferenceAssetId = (sceneId: string) => `scene-reference-${sceneId.replace(/[^a-zA-Z0-9_-]/g, '_')}`
     if (!library) return map
+    const characterAssetNames = createCharacterAssetNameMap(library.characters || [])
+    characterAssetNames.forEach((name, assetId) => map.set(assetId, name))
     const attachEntries = (entries: ResourceLibraryEntry[]) => {
       entries.forEach((entry) => {
         if (!entry.imageAssetId) return
@@ -645,7 +648,6 @@ export function VideoEditor() {
         map.set(entry.imageAssetId, name)
       })
     }
-    attachEntries(library.characters || [])
     attachEntries(library.items || [])
     attachEntries(library.locations || [])
     scenes.forEach((scene) => {

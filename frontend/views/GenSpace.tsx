@@ -15,6 +15,7 @@ import { useProjectPromptProfileEditor } from '../hooks/use-project-prompt-profi
 import type {
   Asset,
   CharacterMetadata,
+  CharacterForm,
   CharacterTurnaroundVersion,
   ResourceLibraryEntry,
   PanelNode,
@@ -41,6 +42,12 @@ import {
   resolveTurnaroundStyleDisplay,
   resolveTurnaroundStylePrompt,
 } from '../lib/turnaround-template'
+import {
+  createCharacterAssetNameMap,
+  getActiveCharacterForm,
+  normalizeCharacterMetadata,
+  toStoredCharacterMetadata,
+} from '../lib/character-forms'
 
 // Asset card with hover overlays
 function AssetCard({ 
@@ -1115,10 +1122,15 @@ function getTurnaroundDimensions(resolution: string, aspectRatio: string): { wid
   return { width: shortSide, height: Math.round(shortSide / ratio) }
 }
 
-function buildDefaultTurnaroundBasePrompt(character: ResourceLibraryEntry | null): string {
+function buildDefaultTurnaroundBasePrompt(
+  character: ResourceLibraryEntry | null,
+  form: CharacterForm | null,
+): string {
   if (!character) return ''
-  const tags = character.tags?.length ? `Tags: ${character.tags.join(', ')}.` : ''
-  const desc = character.description?.trim() || `${character.name} character sheet.`
+  const tags = (form?.tags?.length ? form.tags : character.tags)?.length
+    ? `Tags: ${(form?.tags?.length ? form.tags : character.tags)?.join(', ')}.`
+    : ''
+  const desc = form?.description?.trim() || character.description?.trim() || `${character.name} character sheet.`
   return `${character.name}. ${desc} ${tags}`.trim()
 }
 
@@ -1482,6 +1494,7 @@ function computeEffectivePromptPreview(params: {
   mode: GenerationMode
   prompt: string
   selectedCharacter: ResourceLibraryEntry | null
+  selectedForm: CharacterForm | null
   turnaroundStyleRules: Array<{ id: string; label: string; prompt: string }>
   turnaroundTemplate: {
     center: string
@@ -1504,6 +1517,7 @@ function computeEffectivePromptPreview(params: {
     mode,
     prompt,
     selectedCharacter,
+    selectedForm,
     turnaroundStyleRules,
     turnaroundTemplate,
     turnaroundStyle,
@@ -1519,7 +1533,7 @@ function computeEffectivePromptPreview(params: {
   } = params
 
   if (mode === 'turnaround') {
-    const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter)
+    const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter, selectedForm)
     const finalPrompt = basePrompt
       ? buildTurnaroundPrompt({
         basePrompt,
@@ -1528,7 +1542,9 @@ function computeEffectivePromptPreview(params: {
         background: turnaroundBackground,
         locks: turnaroundLocks,
         template: turnaroundTemplate,
-        referenceHint: selectedCharacter?.imageUrl ? `Use ${selectedCharacter.name} reference image` : undefined,
+        referenceHint: (selectedForm?.imageUrl || selectedCharacter?.imageUrl) && selectedCharacter
+          ? `Use ${selectedCharacter.name} reference image`
+          : undefined,
       })
       : ''
     return {
@@ -1913,14 +1929,14 @@ export function GenSpace() {
     toggleFavorite,
     updateStoryPack,
     updateProjectPromptProfile,
-    addStoryCharacter,
-    updateStoryCharacter,
-    removeStoryCharacter,
+    updateAssetMeta,
     genSpaceIntent,
     setGenSpaceIntent,
     setPendingRetakeUpdate,
     genSpaceSelectedCharacterId,
+    genSpaceSelectedCharacterFormId,
     setGenSpaceSelectedCharacterId,
+    setGenSpaceSelectedCharacterFormId,
     notifyGlobal,
   } = useProjects()
   const { shouldVideoGenerateWithApi, forceApiGenerations, settings: appSettings } = useAppSettings()
@@ -1947,10 +1963,7 @@ export function GenSpace() {
   const [showFavorites, setShowFavorites] = useState(false)
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
-  const [turnaroundCharacterName, setTurnaroundCharacterName] = useState('')
-  const [turnaroundCharacterDescription, setTurnaroundCharacterDescription] = useState('')
-  const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null)
-  const [showCharacterManager, setShowCharacterManager] = useState(false)
+  const [selectedFormId, setSelectedFormId] = useState<string | null>(null)
   const [showTurnaroundHistory, setShowTurnaroundHistory] = useState(false)
   const [showTurnaroundSheetFullscreen, setShowTurnaroundSheetFullscreen] = useState(false)
   const [useProjectProfile, setUseProjectProfile] = useState(true)
@@ -1960,7 +1973,6 @@ export function GenSpace() {
   const turnaroundLocks = TURNAROUND_LOCK_PRESET
   const [turnaroundSheetDraft, setTurnaroundSheetDraft] = useState<TurnaroundDraftAsset | null>(null)
   const [turnaroundGenerating, setTurnaroundGenerating] = useState(false)
-  const [turnaroundSaving, setTurnaroundSaving] = useState(false)
   const [turnaroundQuality, setTurnaroundQuality] = useState<TurnaroundQualityReport | null>(null)
   const [gallerySize, setGallerySize] = useState<GallerySize>('medium')
   const [showSizeMenu, setShowSizeMenu] = useState(false)
@@ -2316,16 +2328,39 @@ export function GenSpace() {
   const selectedCharacter = selectedCharacterId
     ? characterEntries.find((entry) => entry.id === selectedCharacterId) || null
     : null
-  const selectedCharacterMetadata = (selectedCharacter?.metadata || {}) as CharacterMetadata
-  const latestTurnaround = selectedCharacterMetadata.turnaround?.latest
-  const turnaroundVersions = selectedCharacterMetadata.turnaround?.versions || []
+  const selectedCharacterMetadata = normalizeCharacterMetadata((selectedCharacter?.metadata || {}) as CharacterMetadata)
+  const selectedCharacterForms = selectedCharacterMetadata.forms || []
+  const selectedForm = getActiveCharacterForm(selectedCharacter, selectedFormId)
+  const latestTurnaround = selectedForm?.turnaround?.latest
+  const turnaroundVersions = selectedForm?.turnaround?.versions || []
   const latestTurnaroundAssetId = latestTurnaround?.sheetAssetId
     || latestTurnaround?.frontAssetId
     || latestTurnaround?.sideAssetId
     || latestTurnaround?.backAssetId
   const latestTurnaroundAsset = latestTurnaroundAssetId ? assetById.get(latestTurnaroundAssetId) || null : null
-  const setTurnaroundBasePrompt = useCallback((character: ResourceLibraryEntry | null) => {
-    setPrompt(buildDefaultTurnaroundBasePrompt(character))
+  const patchSelectedCharacterMetadata = useCallback((
+    updater: (metadata: CharacterMetadata) => CharacterMetadata,
+  ) => {
+    if (!currentProjectId || !selectedCharacter) return
+    updateStoryPack(currentProjectId, (storyPack) => ({
+      ...storyPack,
+      resourceLibrary: {
+        ...storyPack.resourceLibrary,
+        characters: storyPack.resourceLibrary.characters.map((entry) => {
+          if (entry.id !== selectedCharacter.id) return entry
+          const metadata = normalizeCharacterMetadata((entry.metadata || {}) as CharacterMetadata)
+          const nextMetadata = updater(metadata)
+          if (nextMetadata === metadata) return entry
+          return {
+            ...entry,
+            metadata: toStoredCharacterMetadata(nextMetadata),
+          }
+        }),
+      },
+    }))
+  }, [currentProjectId, selectedCharacter, updateStoryPack])
+  const setTurnaroundBasePrompt = useCallback((character: ResourceLibraryEntry | null, form: CharacterForm | null) => {
+    setPrompt(buildDefaultTurnaroundBasePrompt(character, form))
   }, [])
 
   const bindGeneratedAssetToPanelPlaceholderClip = useCallback((
@@ -2450,16 +2485,25 @@ export function GenSpace() {
     if (!target) {
       notifyGlobal('error', 'Selected character no longer exists.')
       setGenSpaceSelectedCharacterId(null)
+      setGenSpaceSelectedCharacterFormId(null)
       return
     }
+    const targetMetadata = normalizeCharacterMetadata((target.metadata || {}) as CharacterMetadata)
+    const incomingFormId = genSpaceSelectedCharacterFormId
+    const resolvedFormId = incomingFormId && (targetMetadata.forms || []).some((form) => form.id === incomingFormId)
+      ? incomingFormId
+      : (targetMetadata.activeFormId || targetMetadata.forms?.[0]?.id || null)
     setMode('turnaround')
     setSelectedCharacterId(target.id)
-    setShowCharacterManager(false)
+    setSelectedFormId(resolvedFormId)
     setGenSpaceSelectedCharacterId(null)
+    setGenSpaceSelectedCharacterFormId(null)
   }, [
     characterEntries,
     genSpaceSelectedCharacterId,
+    genSpaceSelectedCharacterFormId,
     notifyGlobal,
+    setGenSpaceSelectedCharacterFormId,
     setGenSpaceSelectedCharacterId,
   ])
 
@@ -2482,6 +2526,8 @@ export function GenSpace() {
     const scenes = currentProject?.storyPack?.scenes || []
     const toSceneReferenceAssetId = (sceneId: string) => `scene-reference-${sceneId.replace(/[^a-zA-Z0-9_-]/g, '_')}`
     if (!library) return map
+    const characterAssetNames = createCharacterAssetNameMap(library.characters || [])
+    characterAssetNames.forEach((name, assetId) => map.set(assetId, name))
     const attachEntries = (entries: ResourceLibraryEntry[]) => {
       entries.forEach((entry) => {
         if (!entry.imageAssetId) return
@@ -2490,7 +2536,6 @@ export function GenSpace() {
         map.set(entry.imageAssetId, name)
       })
     }
-    attachEntries(library.characters || [])
     attachEntries(library.items || [])
     attachEntries(library.locations || [])
     scenes.forEach((scene) => {
@@ -2921,97 +2966,6 @@ export function GenSpace() {
     notifyGlobal('success', 'Added to video multi references.')
   }, [addReferenceImage, notifyGlobal])
 
-  const resetCharacterEditor = useCallback(() => {
-    setEditingCharacterId(null)
-    setTurnaroundCharacterName('')
-    setTurnaroundCharacterDescription('')
-  }, [])
-
-  const handleCreateCharacter = useCallback(() => {
-    if (!currentProjectId) return
-    const name = turnaroundCharacterName.trim()
-    if (!name) {
-      setLocalError('Character name is required.')
-      return
-    }
-    const created = addStoryCharacter(currentProjectId, {
-      name,
-      description: turnaroundCharacterDescription.trim(),
-    })
-    setSelectedCharacterId(created.id)
-    setTurnaroundSheetDraft(null)
-    setTurnaroundQuality(null)
-    notifyGlobal('success', 'Character created and selected.')
-    setShowCharacterManager(false)
-    resetCharacterEditor()
-  }, [
-    addStoryCharacter,
-    currentProjectId,
-    notifyGlobal,
-    resetCharacterEditor,
-    turnaroundCharacterDescription,
-    turnaroundCharacterName,
-  ])
-
-  const handleStartEditCharacter = useCallback((entry: ResourceLibraryEntry | null) => {
-    if (!entry) return
-    setEditingCharacterId(entry.id)
-    setTurnaroundCharacterName(entry.name || '')
-    setTurnaroundCharacterDescription(entry.description || '')
-  }, [])
-
-  const handleSaveCharacterEdits = useCallback(() => {
-    if (!currentProjectId || !editingCharacterId) return
-    if (!turnaroundCharacterName.trim()) {
-      setLocalError('Character name is required.')
-      return
-    }
-    updateStoryCharacter(currentProjectId, editingCharacterId, {
-      name: turnaroundCharacterName.trim(),
-      description: turnaroundCharacterDescription.trim(),
-    })
-    setTurnaroundSheetDraft(null)
-    setTurnaroundQuality(null)
-    notifyGlobal('success', 'Character updated.')
-    setShowCharacterManager(false)
-    resetCharacterEditor()
-  }, [
-    currentProjectId,
-    editingCharacterId,
-    notifyGlobal,
-    resetCharacterEditor,
-    turnaroundCharacterDescription,
-    turnaroundCharacterName,
-    updateStoryCharacter,
-  ])
-
-  const handleDeleteCharacter = useCallback((characterId: string) => {
-    if (!currentProjectId) return
-    const target = characterEntries.find((entry) => entry.id === characterId)
-    if (!window.confirm(`Delete character "${target?.name || 'this character'}"?`)) return
-    const deleteIndex = characterEntries.findIndex((entry) => entry.id === characterId)
-    removeStoryCharacter(currentProjectId, characterId)
-    const remaining = characterEntries.filter((entry) => entry.id !== characterId)
-    const next = remaining[Math.min(deleteIndex, Math.max(remaining.length - 1, 0))] || null
-    setSelectedCharacterId(next?.id || null)
-    setTurnaroundSheetDraft(null)
-    setTurnaroundQuality(null)
-    if (!next) {
-      setPrompt('')
-    }
-    if (editingCharacterId === characterId) {
-      resetCharacterEditor()
-    }
-    notifyGlobal('success', 'Character deleted.')
-  }, [
-    characterEntries,
-    currentProjectId,
-    editingCharacterId,
-    notifyGlobal,
-    removeStoryCharacter,
-    resetCharacterEditor,
-  ])
-
   const applyPanelToPrompt = useCallback((panel: PanelNode | null) => {
     if (!panel) return
     setSelectedPanelId(panel.id)
@@ -3047,8 +3001,8 @@ export function GenSpace() {
       setPrompt('')
       return
     }
-    setTurnaroundBasePrompt(selectedCharacter)
-  }, [mode, selectedCharacter, setTurnaroundBasePrompt])
+    setTurnaroundBasePrompt(selectedCharacter, selectedForm)
+  }, [mode, selectedCharacter, selectedForm, setTurnaroundBasePrompt])
 
   useEffect(() => {
     if (selectedCharacterId) return
@@ -3056,9 +3010,31 @@ export function GenSpace() {
     setSelectedCharacterId(characterEntries[0].id)
   }, [characterEntries, selectedCharacterId])
 
+  useEffect(() => {
+    if (!selectedCharacterForms.length) {
+      setSelectedFormId(null)
+      return
+    }
+    if (!selectedFormId || !selectedCharacterForms.some((form) => form.id === selectedFormId)) {
+      setSelectedFormId(selectedCharacterForms[0].id)
+    }
+  }, [selectedCharacterForms, selectedFormId])
+
+  useEffect(() => {
+    if (!currentProjectId || !selectedCharacter || !selectedFormId) return
+    if (selectedCharacterMetadata.activeFormId === selectedFormId) return
+    patchSelectedCharacterMetadata((metadata) => {
+      if (metadata.activeFormId === selectedFormId) return metadata
+      return {
+        ...metadata,
+        activeFormId: selectedFormId,
+      }
+    })
+  }, [currentProjectId, selectedCharacter, selectedCharacterMetadata.activeFormId, selectedFormId, patchSelectedCharacterMetadata])
+
   const generateTurnaroundSheet = useCallback(async () => {
     if (!currentProjectId || !selectedCharacter) return null
-    const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter)
+    const basePrompt = prompt.trim() || buildDefaultTurnaroundBasePrompt(selectedCharacter, selectedForm)
     if (!basePrompt) {
       setLocalError('Please provide a character spec before generating the sheet.')
       return null
@@ -3071,7 +3047,7 @@ export function GenSpace() {
       background: turnaroundBackground,
       locks: turnaroundLocks,
       template: projectPromptProfile.turnaroundTemplate,
-      referenceHint: selectedCharacter.imageUrl ? `Use ${selectedCharacter.name} reference image` : undefined,
+      referenceHint: (selectedForm?.imageUrl || selectedCharacter.imageUrl) ? `Use ${selectedCharacter.name} reference image` : undefined,
     })
 
     setTurnaroundGenerating(true)
@@ -3111,6 +3087,7 @@ export function GenSpace() {
         url: fileUrl,
         prompt: sheetPrompt,
         resolution: settings.imageResolution,
+        bin: 'Characters',
         origin: 'generated',
         generationParams: {
           mode: 'text-to-image',
@@ -3142,6 +3119,7 @@ export function GenSpace() {
     ingestAsset,
     prompt,
     selectedCharacter,
+    selectedForm,
     settings.aspectRatio,
     settings.imageModel,
     settings.imageResolution,
@@ -3150,6 +3128,68 @@ export function GenSpace() {
     turnaroundStyleRules,
     turnaroundStyle,
     projectPromptProfile.turnaroundTemplate,
+  ])
+
+  const persistTurnaroundVersion = useCallback((
+    draft: TurnaroundDraftAsset,
+    qualityInput?: TurnaroundQualityReport,
+  ) => {
+    if (!currentProjectId || !selectedCharacter || !selectedForm) return null
+    const quality = qualityInput || runTurnaroundQualityCheck(draft, turnaroundLocks)
+    const version: CharacterTurnaroundVersion = {
+      id: `turnaround-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      sheetAssetId: draft.asset.id,
+      sheetType: 'character_sheet',
+      modules: [...TURNAROUND_MODULES],
+      createdAt: Date.now(),
+      stylePreset: turnaroundStyle,
+      backgroundPreset: turnaroundBackground,
+      lockPreset: [...turnaroundLocks],
+      qualityStatus: quality.passed ? 'passed' : 'needs_review',
+      qualityNotes: quality.notes,
+    }
+
+    patchSelectedCharacterMetadata((metadata) => {
+      const nextForms = (metadata.forms || []).map((form) => {
+        if (form.id !== selectedForm.id) return form
+        const existingVersions = form.turnaround?.versions || []
+        const existingLinked = form.linkedAssetIds || []
+        const nextLinked = Array.from(new Set([
+          ...existingLinked,
+          ...(version.sheetAssetId ? [version.sheetAssetId] : []),
+        ]))
+        return {
+          ...form,
+          linkedAssetIds: nextLinked,
+          turnaround: {
+            latest: version,
+            versions: [version, ...existingVersions].slice(0, 20),
+          },
+        }
+      })
+      return {
+        ...metadata,
+        forms: nextForms,
+        activeFormId: selectedForm.id,
+      }
+    })
+    if (draft.asset?.id) {
+      updateAssetMeta(currentProjectId, draft.asset.id, { bin: 'Characters' })
+    }
+
+    setTurnaroundQuality(quality)
+    notifyGlobal('success', 'Character sheet generated and saved to library.')
+    return quality
+  }, [
+    currentProjectId,
+    notifyGlobal,
+    selectedCharacter,
+    turnaroundBackground,
+    selectedForm,
+    turnaroundLocks,
+    turnaroundStyle,
+    updateAssetMeta,
+    patchSelectedCharacterMetadata,
   ])
 
   const handleGenerateTurnaroundAll = useCallback(async () => {
@@ -3162,74 +3202,16 @@ export function GenSpace() {
       setTurnaroundQuality({ passed: false, notes: ['Sheet generation failed.'] })
       return
     }
-    setTurnaroundQuality(runTurnaroundQualityCheck(generated, turnaroundLocks))
-  }, [generateTurnaroundSheet, selectedCharacter, turnaroundLocks])
-
-  const handleSaveTurnaround = useCallback(() => {
-    if (!currentProjectId || !selectedCharacter) return
-    if (!turnaroundSheetDraft) {
-      setLocalError('Generate a character sheet before saving.')
-      return
+    const quality = runTurnaroundQualityCheck(generated, turnaroundLocks)
+    const persisted = persistTurnaroundVersion(generated, quality)
+    if (!persisted) {
+      setTurnaroundQuality(quality)
+      setLocalError('Character sheet generated, but failed to save to character library.')
     }
-    setTurnaroundSaving(true)
-    const quality = turnaroundQuality || runTurnaroundQualityCheck(turnaroundSheetDraft, turnaroundLocks)
-    const version: CharacterTurnaroundVersion = {
-      id: `turnaround-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      sheetAssetId: turnaroundSheetDraft.asset.id,
-      sheetType: 'character_sheet',
-      modules: [...TURNAROUND_MODULES],
-      createdAt: Date.now(),
-      stylePreset: turnaroundStyle,
-      backgroundPreset: turnaroundBackground,
-      lockPreset: [...turnaroundLocks],
-      qualityStatus: quality.passed ? 'passed' : 'needs_review',
-      qualityNotes: quality.notes,
-    }
-
-    updateStoryPack(currentProjectId, (storyPack) => ({
-      ...storyPack,
-      resourceLibrary: {
-        ...storyPack.resourceLibrary,
-        characters: storyPack.resourceLibrary.characters.map((entry) => {
-          if (entry.id !== selectedCharacter.id) return entry
-          const metadata = (entry.metadata || {}) as CharacterMetadata
-          const existingVersions = metadata.turnaround?.versions || []
-          const existingLinked = metadata.linkedAssetIds || []
-          const nextLinked = Array.from(new Set([
-            ...existingLinked,
-            version.sheetAssetId,
-          ]))
-          return {
-            ...entry,
-            metadata: {
-              ...metadata,
-              linkedAssetIds: nextLinked,
-              turnaround: {
-                latest: version,
-                versions: [version, ...existingVersions].slice(0, 20),
-              },
-            },
-          }
-        }),
-      },
-    }))
-
-    setTurnaroundQuality(quality)
-    setTurnaroundSaving(false)
-    notifyGlobal('success', 'Character sheet saved to library.')
-  }, [
-    currentProjectId,
-    notifyGlobal,
-    selectedCharacter,
-    turnaroundBackground,
-    turnaroundSheetDraft,
-    turnaroundLocks,
-    turnaroundQuality,
-    turnaroundStyle,
-    updateStoryPack,
-  ])
+  }, [generateTurnaroundSheet, persistTurnaroundVersion, selectedCharacter, turnaroundLocks])
 
   const handleLoadTurnaroundVersion = useCallback((version: CharacterTurnaroundVersion) => {
+    if (!selectedForm) return
     const resolvedSheetId = version.sheetAssetId || version.frontAssetId || version.sideAssetId || version.backAssetId
     if (!resolvedSheetId) {
       setLocalError('No sheet asset found in this version.')
@@ -3248,45 +3230,42 @@ export function GenSpace() {
       passed: version.qualityStatus === 'passed',
       notes: version.qualityNotes || [],
     })
-  }, [assetById])
+  }, [assetById, selectedForm])
 
   const handleDeleteTurnaroundVersion = useCallback((versionId: string) => {
-    if (!currentProjectId || !selectedCharacter) return
+    if (!currentProjectId || !selectedCharacter || !selectedForm) return
     const confirmed = window.confirm('Delete this turnaround version?')
     if (!confirmed) return
 
-    updateStoryPack(currentProjectId, (storyPack) => ({
-      ...storyPack,
-      resourceLibrary: {
-        ...storyPack.resourceLibrary,
-        characters: storyPack.resourceLibrary.characters.map((entry) => {
-          if (entry.id !== selectedCharacter.id) return entry
-          const metadata = (entry.metadata || {}) as CharacterMetadata
-          const versions = metadata.turnaround?.versions || []
-          const removed = versions.find((version) => version.id === versionId)
-          const nextVersions = versions.filter((version) => version.id !== versionId)
-          const linked = new Set(metadata.linkedAssetIds || [])
-          if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
-            linked.delete(removed.sheetAssetId)
-          }
-          return {
-            ...entry,
-            metadata: {
-              ...metadata,
-              linkedAssetIds: [...linked],
-              turnaround: nextVersions.length > 0
-                ? {
-                  latest: nextVersions[0],
-                  versions: nextVersions,
-                }
-                : undefined,
-            },
-          }
-        }),
-      },
-    }))
+    patchSelectedCharacterMetadata((metadata) => {
+      const nextForms = (metadata.forms || []).map((form) => {
+        if (form.id !== selectedForm.id) return form
+        const versions = form.turnaround?.versions || []
+        const removed = versions.find((version) => version.id === versionId)
+        const nextVersions = versions.filter((version) => version.id !== versionId)
+        const linked = new Set(form.linkedAssetIds || [])
+        if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
+          linked.delete(removed.sheetAssetId)
+        }
+        return {
+          ...form,
+          linkedAssetIds: [...linked],
+          turnaround: nextVersions.length > 0
+            ? {
+              latest: nextVersions[0],
+              versions: nextVersions,
+            }
+            : undefined,
+        }
+      })
+      return {
+        ...metadata,
+        forms: nextForms,
+        activeFormId: selectedForm.id,
+      }
+    })
     notifyGlobal('success', 'Version deleted')
-  }, [currentProjectId, notifyGlobal, selectedCharacter, updateStoryPack])
+  }, [currentProjectId, notifyGlobal, selectedCharacter, selectedForm, patchSelectedCharacterMetadata])
 
   useEffect(() => {
     if (!turnaroundSheetDraft) return
@@ -3311,6 +3290,7 @@ export function GenSpace() {
     mode,
     prompt,
     selectedCharacter,
+    selectedForm,
     turnaroundStyleRules,
     turnaroundTemplate: projectPromptProfile.turnaroundTemplate,
     turnaroundStyle,
@@ -3327,6 +3307,7 @@ export function GenSpace() {
     mode,
     prompt,
     selectedCharacter,
+    selectedForm,
     turnaroundStyleRules,
     projectPromptProfile.turnaroundTemplate,
     turnaroundStyle,
@@ -3344,11 +3325,6 @@ export function GenSpace() {
     ? 'Please create or select a character first.'
     : turnaroundGenerating
       ? 'Generation is in progress.'
-      : ''
-  const turnaroundSaveDisabledReason = !turnaroundSheetDraft
-    ? 'Generate a character sheet before saving.'
-    : turnaroundSaving
-      ? 'Save is in progress.'
       : ''
   const isPanelTwoColumnLayout = mode === 'video' && effectiveGenerationIntent === 'panel'
   const promptBarProps = useMemo<React.ComponentProps<typeof PromptBar>>(() => ({
@@ -3758,19 +3734,22 @@ export function GenSpace() {
                     <option key={entry.id} value={entry.id}>{entry.name}</option>
                   ))}
                 </select>
-                <button
-                  onClick={() => {
-                    if (selectedCharacter) {
-                      handleStartEditCharacter(selectedCharacter)
-                    } else {
-                      resetCharacterEditor()
-                    }
-                    setShowCharacterManager(true)
-                  }}
-                  className="shrink-0 px-3 py-2 rounded-md text-xs border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
+                <select
+                  value={selectedFormId || ''}
+                  onChange={(e) => setSelectedFormId(e.target.value || null)}
+                  className="shrink-0 min-w-[150px] bg-zinc-800 text-zinc-200 text-sm rounded-md px-2 py-2 border border-zinc-700 focus:outline-none focus:border-blue-500"
+                  aria-label="Turnaround form"
+                  disabled={!selectedCharacter}
                 >
-                  Manage
-                </button>
+                  <option value="" disabled>
+                    Select form
+                  </option>
+                  {(selectedCharacterForms || []).map((form) => (
+                    <option key={form.id} value={form.id}>
+                      {form.name}
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={turnaroundStyle}
                   onChange={(e) => setTurnaroundStyle(e.target.value as TurnaroundStylePreset)}
@@ -3828,18 +3807,6 @@ export function GenSpace() {
                 >
                   {turnaroundGenerating ? 'Generating...' : '生成设定板'}
                 </button>
-                <button
-                  onClick={handleSaveTurnaround}
-                  disabled={!turnaroundSheetDraft || turnaroundSaving}
-                  title={turnaroundSaveDisabledReason || undefined}
-                  className={`shrink-0 px-3 py-2 rounded-md text-xs font-medium transition-colors ${
-                    turnaroundSheetDraft && !turnaroundSaving
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                      : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                  }`}
-                >
-                  {turnaroundSaving ? 'Saving...' : '保存到角色库'}
-                </button>
                 {turnaroundQuality && (
                   <div className={`shrink-0 px-2 py-1 rounded text-[11px] border ${
                     turnaroundQuality.passed
@@ -3851,7 +3818,7 @@ export function GenSpace() {
                 )}
                 {characterEntries.length === 0 && (
                   <div className="shrink-0 px-2 py-1 rounded text-[11px] border border-amber-700/60 bg-amber-900/20 text-amber-300/90">
-                    No characters yet. Click Manage to create one.
+                    No characters yet. Create one in Character Library.
                   </div>
                 )}
               </div>
@@ -3864,7 +3831,9 @@ export function GenSpace() {
                   {turnaroundSheetUrl ? (
                     <CharacterSheetImage
                       url={turnaroundSheetUrl}
-                      name={selectedCharacter?.name || 'Character'}
+                      name={selectedCharacter?.name
+                        ? `${selectedCharacter.name}${selectedForm ? ` · ${selectedForm.name}` : ''}`
+                        : 'Character'}
                       onClick={() => setShowTurnaroundSheetFullscreen(true)}
                       fitContainer
                       className="h-full cursor-zoom-in"
@@ -3888,7 +3857,7 @@ export function GenSpace() {
                   )}
                 </div>
                 <div className="mt-1 text-[10px] text-zinc-500">
-                  {turnaroundSheetDraft ? 'Draft generated' : latestTurnaroundAsset ? 'Saved latest' : 'Not generated'}
+                  {latestTurnaroundAsset ? 'Saved latest' : turnaroundSheetDraft ? 'Generated' : 'Not generated'}
                   {turnaroundSheetUrl ? ' · Click image to fullscreen' : ''}
                 </div>
               </div>
@@ -3938,127 +3907,6 @@ export function GenSpace() {
         </div>
       )}
 
-      {mode === 'turnaround' && showCharacterManager && (
-        <div className="fixed inset-0 z-50">
-          <button
-            onClick={() => {
-              setShowCharacterManager(false)
-              resetCharacterEditor()
-            }}
-            className="absolute inset-0 bg-black/40"
-            aria-label="Close character manager backdrop"
-          />
-          <aside className="absolute right-0 top-0 h-full w-[min(560px,100vw)] border-l border-zinc-800 bg-zinc-900 shadow-2xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-medium text-zinc-100">Character Manager</h3>
-              <button
-                onClick={() => {
-                  setShowCharacterManager(false)
-                  resetCharacterEditor()
-                }}
-                className="p-1 rounded text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 h-[calc(100%-44px)]">
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-2 overflow-y-auto space-y-2">
-                {characterEntries.map((entry) => {
-                  const active = entry.id === selectedCharacterId
-                  return (
-                    <div
-                      key={entry.id}
-                      className={`rounded-md border px-2 py-2 ${active ? 'border-blue-500/70 bg-blue-500/10' : 'border-zinc-800 bg-zinc-900/60'}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          onClick={() => {
-                            setSelectedCharacterId(entry.id)
-                            setTurnaroundSheetDraft(null)
-                            setTurnaroundQuality(null)
-                          }}
-                          className="text-left text-sm text-zinc-200 hover:text-white truncate"
-                        >
-                          {entry.name}
-                        </button>
-                        <div className="flex items-center gap-1">
-                          <button
-                            onClick={() => handleStartEditCharacter(entry)}
-                            className="px-1.5 py-0.5 rounded border border-zinc-700 text-[10px] text-zinc-300 hover:text-white hover:border-zinc-500"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleDeleteCharacter(entry.id)}
-                            className="px-1.5 py-0.5 rounded border border-red-900 text-[10px] text-red-300 hover:text-red-100 hover:border-red-700"
-                          >
-                            Del
-                          </button>
-                        </div>
-                      </div>
-                      {entry.description && (
-                        <div className="text-[11px] text-zinc-500 mt-1 truncate">{entry.description}</div>
-                      )}
-                    </div>
-                  )
-                })}
-                {characterEntries.length === 0 && (
-                  <div className="text-xs text-zinc-500 p-2">No characters yet. Create one on the right.</div>
-                )}
-              </div>
-              <div className="rounded-lg border border-zinc-800 bg-zinc-950/50 p-3 space-y-2">
-                <div className="text-xs text-zinc-400">{editingCharacterId ? 'Edit Character' : 'Create Character'}</div>
-                <input
-                  value={turnaroundCharacterName}
-                  onChange={(e) => setTurnaroundCharacterName(e.target.value)}
-                  placeholder="角色名（必填）"
-                  className="h-9 w-full rounded-md border border-zinc-700 bg-zinc-800 px-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-                />
-                <input
-                  value={turnaroundCharacterDescription}
-                  onChange={(e) => setTurnaroundCharacterDescription(e.target.value)}
-                  placeholder="角色描述（可选）"
-                  className="h-9 w-full rounded-md border border-zinc-700 bg-zinc-800 px-2 text-sm text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
-                />
-                <div className="flex items-center gap-2 pt-1">
-                  {editingCharacterId ? (
-                    <button
-                      onClick={handleSaveCharacterEdits}
-                      disabled={!turnaroundCharacterName.trim()}
-                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                        turnaroundCharacterName.trim()
-                          ? 'bg-blue-600 text-white hover:bg-blue-500'
-                          : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Save
-                    </button>
-                  ) : (
-                    <button
-                      onClick={handleCreateCharacter}
-                      disabled={!turnaroundCharacterName.trim()}
-                      className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                        turnaroundCharacterName.trim()
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                          : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                      }`}
-                    >
-                      Create
-                    </button>
-                  )}
-                  <button
-                    onClick={resetCharacterEditor}
-                    className="px-2.5 py-1.5 rounded-md text-xs border border-zinc-700 text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-            </div>
-          </aside>
-        </div>
-      )}
-
       {mode === 'turnaround' && showTurnaroundSheetFullscreen && turnaroundSheetUrl && (
         <div 
           className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-4 md:p-8 backdrop-blur-sm cursor-zoom-out"
@@ -4076,7 +3924,9 @@ export function GenSpace() {
             </button>
             <CharacterSheetImage
               url={turnaroundSheetUrl}
-              name={selectedCharacter?.name || 'Character'}
+              name={selectedCharacter?.name
+                ? `${selectedCharacter.name}${selectedForm ? ` · ${selectedForm.name}` : ''}`
+                : 'Character'}
               fitContainer
               className="w-full h-full"
             />

@@ -4,6 +4,7 @@ import { createDefaultTimeline } from '../types/project'
 import { logger } from '../lib/logger'
 import { createDefaultPromptProfile, normalizePromptProfile } from '../lib/prompt-profile'
 import { getStoriaBaseUrl } from '../lib/storia-api'
+import { normalizeCharacterMetadata } from '../lib/character-forms'
 import {
   createAssetRepository,
   resolveClipAsset as resolveClipAssetFromRepository,
@@ -76,6 +77,8 @@ interface ProjectContextType {
   setPendingRetakeUpdate: (update: PendingRetakeUpdate | null) => void
   genSpaceSelectedCharacterId: string | null
   setGenSpaceSelectedCharacterId: (characterId: string | null) => void
+  genSpaceSelectedCharacterFormId: string | null
+  setGenSpaceSelectedCharacterFormId: (formId: string | null) => void
   globalNotice: GlobalNotice | null
   notifyGlobal: (type: GlobalNotice['type'], text: string, timeoutMs?: number) => void
   clearGlobalNotice: () => void
@@ -202,6 +205,33 @@ function migrateStoryPanelSemantics(project: Project): Project {
   }
 }
 
+function migrateCharacterForms(project: Project): Project {
+  const storyPack = project.storyPack || createDefaultStoryPack()
+  let changed = false
+  const migratedCharacters = storyPack.resourceLibrary.characters.map((entry) => {
+    const normalized = normalizeCharacterMetadata((entry.metadata || {}) as Record<string, unknown>)
+    const before = JSON.stringify(entry.metadata || {})
+    const after = JSON.stringify(normalized)
+    if (before !== after) {
+      changed = true
+      return { ...entry, metadata: normalized }
+    }
+    return entry
+  })
+
+  if (!changed) return project
+  return {
+    ...project,
+    storyPack: {
+      ...storyPack,
+      resourceLibrary: {
+        ...storyPack.resourceLibrary,
+        characters: migratedCharacters,
+      },
+    },
+  }
+}
+
 function migrateProject(project: Project): Project {
   const defaultTimeline = createDefaultTimeline('Timeline 1')
   const timelines = project.timelines || [defaultTimeline]
@@ -213,7 +243,7 @@ function migrateProject(project: Project): Project {
     storyPack: project.storyPack || createDefaultStoryPack(),
     promptProfile: normalizePromptProfile(project.promptProfile),
   }
-  return migrateStoryPanelSemantics(normalizedProject)
+  return migrateCharacterForms(migrateStoryPanelSemantics(normalizedProject))
 }
 
 // Rebuild a file:// URL from a filesystem path
@@ -443,6 +473,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [genSpaceIntent, setGenSpaceIntent] = useState<GenSpaceIntent | null>(null)
   const [pendingRetakeUpdate, setPendingRetakeUpdate] = useState<PendingRetakeUpdate | null>(null)
   const [genSpaceSelectedCharacterId, setGenSpaceSelectedCharacterId] = useState<string | null>(null)
+  const [genSpaceSelectedCharacterFormId, setGenSpaceSelectedCharacterFormId] = useState<string | null>(null)
   const [globalNotice, setGlobalNotice] = useState<GlobalNotice | null>(null)
   const globalNoticeTimerRef = useRef<number | null>(null)
   const assetRepository = useRef(createAssetRepository({
@@ -1019,6 +1050,8 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setPendingRetakeUpdate,
       genSpaceSelectedCharacterId,
       setGenSpaceSelectedCharacterId,
+      genSpaceSelectedCharacterFormId,
+      setGenSpaceSelectedCharacterFormId,
       globalNotice,
       notifyGlobal,
       clearGlobalNotice,

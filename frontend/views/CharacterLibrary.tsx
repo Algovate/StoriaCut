@@ -1,20 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Trash2, ExternalLink, Sparkles, Expand, History, UserRound } from 'lucide-react'
 
 import { CharacterSheetImage } from '../components/ui/CharacterSheetImage'
-import type { CharacterMetadata, CharacterTurnaroundVersion, ResourceLibraryEntry } from '../types/project'
+import type { CharacterTurnaroundVersion, ResourceLibraryEntry } from '../types/project'
 import { useProjects } from '../contexts/ProjectContext'
 import { Button } from '../components/ui/button'
 import { useStoriaImageUrl } from '../lib/storia-image'
+import {
+  createCharacterForm,
+  getActiveCharacterForm,
+  getCharacterForms,
+  readCharacterMetadata,
+  toStoredCharacterMetadata,
+} from '../lib/character-forms'
 
-function readCharacterMetadata(entry: ResourceLibraryEntry): CharacterMetadata {
-  const metadata = entry.metadata
-  if (!metadata || typeof metadata !== 'object') return {}
-  return metadata as CharacterMetadata
-}
-
-function getTurnaroundVersions(entry: ResourceLibraryEntry): CharacterTurnaroundVersion[] {
-  return readCharacterMetadata(entry).turnaround?.versions || []
+function getTurnaroundVersions(entry: ResourceLibraryEntry, formId?: string | null): CharacterTurnaroundVersion[] {
+  const form = getActiveCharacterForm(entry, formId)
+  return form?.turnaround?.versions || []
 }
 
 function formatDate(ts?: number): string {
@@ -39,6 +41,7 @@ export function CharacterLibrary() {
     currentProjectId,
     setCurrentTab,
     setGenSpaceSelectedCharacterId,
+    setGenSpaceSelectedCharacterFormId,
     updateStoryPack,
     addStoryCharacter,
     updateStoryCharacter,
@@ -47,6 +50,7 @@ export function CharacterLibrary() {
   } = useProjects()
   const [query, setQuery] = useState('')
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
+  const [selectedFormId, setSelectedFormId] = useState<string | null>(null)
   const [editingName, setEditingName] = useState('')
   const [editingDescription, setEditingDescription] = useState('')
   const [creatingName, setCreatingName] = useState('')
@@ -82,10 +86,66 @@ export function CharacterLibrary() {
     [filteredCharacters, selectedCharacterId],
   )
 
+  const selectedCharacterForms = useMemo(
+    () => getCharacterForms(selectedCharacter),
+    [selectedCharacter],
+  )
+
+  const selectedForm = useMemo(
+    () => getActiveCharacterForm(selectedCharacter, selectedFormId),
+    [selectedCharacter, selectedFormId],
+  )
+
+  const patchCharacterMetadata = useCallback((
+    characterId: string,
+    updater: (metadata: ReturnType<typeof readCharacterMetadata>) => ReturnType<typeof readCharacterMetadata>,
+  ) => {
+    if (!currentProjectId) return
+    updateStoryPack(currentProjectId, (storyPack) => ({
+      ...storyPack,
+      resourceLibrary: {
+        ...storyPack.resourceLibrary,
+        characters: storyPack.resourceLibrary.characters.map((entry) => {
+          if (entry.id !== characterId) return entry
+          const metadata = readCharacterMetadata(entry)
+          const nextMetadata = updater(metadata)
+          if (nextMetadata === metadata) return entry
+          return {
+            ...entry,
+            metadata: toStoredCharacterMetadata(nextMetadata),
+          }
+        }),
+      },
+    }))
+  }, [currentProjectId, updateStoryPack])
+
+  useEffect(() => {
+    if (!selectedCharacterForms.length) {
+      setSelectedFormId(null)
+      return
+    }
+    if (!selectedFormId || !selectedCharacterForms.some((form) => form.id === selectedFormId)) {
+      setSelectedFormId(selectedCharacterForms[0].id)
+    }
+  }, [selectedCharacterForms, selectedFormId])
+
+  useEffect(() => {
+    if (!currentProjectId || !selectedCharacter || !selectedFormId) return
+    const metadata = readCharacterMetadata(selectedCharacter)
+    if (metadata.activeFormId === selectedFormId) return
+    patchCharacterMetadata(selectedCharacter.id, (nextMetadata) => {
+      if (nextMetadata.activeFormId === selectedFormId) return nextMetadata
+      return {
+        ...nextMetadata,
+        activeFormId: selectedFormId,
+      }
+    })
+  }, [currentProjectId, selectedCharacter, selectedFormId, patchCharacterMetadata])
+
   const versions = useMemo(() => {
     if (!selectedCharacter) return []
-    return getTurnaroundVersions(selectedCharacter).slice().sort((a, b) => b.createdAt - a.createdAt)
-  }, [selectedCharacter])
+    return getTurnaroundVersions(selectedCharacter, selectedFormId).slice().sort((a, b) => b.createdAt - a.createdAt)
+  }, [selectedCharacter, selectedFormId])
 
   const latestVersion = versions[0]
   const latestSheet = latestVersion?.sheetAssetId ? assets.find((asset) => asset.id === latestVersion.sheetAssetId) : undefined
@@ -102,8 +162,9 @@ export function CharacterLibrary() {
     setEditingDescription(selectedCharacter.description || '')
   }, [selectedCharacter])
 
-  const openInTurnaround = (characterId: string) => {
+  const openInTurnaround = (characterId: string, formId?: string | null) => {
     setGenSpaceSelectedCharacterId(characterId)
+    setGenSpaceSelectedCharacterFormId(formId || null)
     setCurrentTab('gen-space')
     notifyGlobal('info', 'Switched to Turnaround with selected character')
   }
@@ -148,43 +209,93 @@ export function CharacterLibrary() {
   }
 
   const handleDeleteVersion = (characterId: string, versionId: string) => {
-    if (!currentProjectId) return
+    if (!currentProjectId || !selectedFormId) return
     const confirmed = window.confirm('Delete this turnaround version?')
     if (!confirmed) return
 
-    updateStoryPack(currentProjectId, (storyPack) => ({
-      ...storyPack,
-      resourceLibrary: {
-        ...storyPack.resourceLibrary,
-        characters: storyPack.resourceLibrary.characters.map((entry) => {
-          if (entry.id !== characterId) return entry
-          const metadata = readCharacterMetadata(entry)
-          const versions = metadata.turnaround?.versions || []
-          const removed = versions.find((version) => version.id === versionId)
-          const nextVersions = versions.filter((version) => version.id !== versionId)
-          const nextLatest = nextVersions[0]
-          const linked = new Set(metadata.linkedAssetIds || [])
-          if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
-            linked.delete(removed.sheetAssetId)
-          }
-
-          return {
-            ...entry,
-            metadata: {
-              ...metadata,
-              linkedAssetIds: [...linked],
-              turnaround: nextVersions.length > 0
-                ? {
-                  latest: nextLatest,
-                  versions: nextVersions,
-                }
-                : undefined,
-            },
-          }
-        }),
-      },
-    }))
+    patchCharacterMetadata(characterId, (metadata) => {
+      const forms = (metadata.forms || []).map((form) => {
+        if (form.id !== selectedFormId) return form
+        const formVersions = form.turnaround?.versions || []
+        const removed = formVersions.find((version) => version.id === versionId)
+        const nextVersions = formVersions.filter((version) => version.id !== versionId)
+        const nextLatest = nextVersions[0]
+        const linked = new Set(form.linkedAssetIds || [])
+        if (removed?.sheetAssetId && !nextVersions.some((version) => version.sheetAssetId === removed.sheetAssetId)) {
+          linked.delete(removed.sheetAssetId)
+        }
+        return {
+          ...form,
+          linkedAssetIds: [...linked],
+          turnaround: nextVersions.length > 0
+            ? {
+              latest: nextLatest,
+              versions: nextVersions,
+            }
+            : undefined,
+        }
+      })
+      return { ...metadata, forms }
+    })
     notifyGlobal('success', 'Version deleted')
+  }
+
+  const handleCreateForm = () => {
+    if (!currentProjectId || !selectedCharacter) return
+    const raw = window.prompt('New form name', 'New Form')
+    const name = (raw || '').trim()
+    if (!name) return
+
+    patchCharacterMetadata(selectedCharacter.id, (metadata) => {
+      const exists = (metadata.forms || []).some((form) => form.name.toLowerCase() === name.toLowerCase())
+      if (exists) return metadata
+      const nextForm = createCharacterForm(name)
+      return {
+        ...metadata,
+        forms: [...(metadata.forms || []), nextForm],
+        activeFormId: nextForm.id,
+      }
+    })
+    notifyGlobal('success', `Form "${name}" created`)
+  }
+
+  const handleRenameForm = () => {
+    if (!currentProjectId || !selectedCharacter || !selectedForm) return
+    const raw = window.prompt('Rename form', selectedForm.name)
+    const name = (raw || '').trim()
+    if (!name || name === selectedForm.name) return
+
+    patchCharacterMetadata(selectedCharacter.id, (metadata) => {
+      const exists = (metadata.forms || []).some((form) => form.id !== selectedForm.id && form.name.toLowerCase() === name.toLowerCase())
+      if (exists) return metadata
+      return {
+        ...metadata,
+        forms: (metadata.forms || []).map((form) => form.id === selectedForm.id ? { ...form, name } : form),
+        activeFormId: selectedForm.id,
+      }
+    })
+    notifyGlobal('success', 'Form renamed')
+  }
+
+  const handleDeleteForm = () => {
+    if (!currentProjectId || !selectedCharacter || !selectedForm) return
+    const forms = selectedCharacterForms
+    if (forms.length <= 1) {
+      notifyGlobal('error', 'At least one form is required.')
+      return
+    }
+    const confirmed = window.confirm(`Delete form "${selectedForm.name}"?`)
+    if (!confirmed) return
+
+    patchCharacterMetadata(selectedCharacter.id, (metadata) => {
+      const nextForms = (metadata.forms || []).filter((form) => form.id !== selectedForm.id)
+      return {
+        ...metadata,
+        forms: nextForms,
+        activeFormId: nextForms[0]?.id,
+      }
+    })
+    notifyGlobal('success', 'Form deleted')
   }
 
   if (!currentProject) {
@@ -242,7 +353,8 @@ export function CharacterLibrary() {
           <div className="flex-1 min-h-0 overflow-auto space-y-2 pr-1">
             {filteredCharacters.map((entry) => {
               const isSelected = entry.id === selectedCharacterId
-              const entryVersions = getTurnaroundVersions(entry).length
+              const entryVersions = getCharacterForms(entry)
+                .reduce((sum, form) => sum + (form.turnaround?.versions?.length || 0), 0)
               return (
                 <button
                   key={entry.id}
@@ -295,11 +407,11 @@ export function CharacterLibrary() {
                     <h2 className="text-xl font-semibold mt-1">{selectedCharacter.name}</h2>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Button size="sm" variant="outline" className="gap-2" onClick={() => openInTurnaround(selectedCharacter.id)}>
+                    <Button size="sm" variant="outline" className="gap-2" onClick={() => openInTurnaround(selectedCharacter.id, selectedForm?.id)}>
                       <ExternalLink className="h-4 w-4" />
                       Open in Turnaround
                     </Button>
-                    <Button size="sm" className="gap-2" onClick={() => openInTurnaround(selectedCharacter.id)}>
+                    <Button size="sm" className="gap-2" onClick={() => openInTurnaround(selectedCharacter.id, selectedForm?.id)}>
                       <Sparkles className="h-4 w-4" />
                       Create New Sheet
                     </Button>
@@ -315,6 +427,34 @@ export function CharacterLibrary() {
                     {totalVersions} versions
                   </span>
                   <span className="text-[11px] text-zinc-500">Last update: {formatDate(latestVersion?.createdAt)}</span>
+                </div>
+                <div className="mb-4 rounded-xl border border-zinc-800 bg-zinc-950/40 p-3">
+                  <div className="text-[11px] uppercase tracking-[0.1em] text-zinc-500 mb-2">Form</div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={selectedForm?.id || ''}
+                      onChange={(event) => setSelectedFormId(event.target.value || null)}
+                      className="min-w-[240px] bg-zinc-950 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-zinc-100 outline-none focus:border-zinc-500"
+                    >
+                      {selectedCharacterForms.map((form) => (
+                        <option key={form.id} value={form.id}>{form.name}</option>
+                      ))}
+                    </select>
+                    <Button size="sm" variant="outline" onClick={handleCreateForm}>New Form</Button>
+                    <Button size="sm" variant="outline" onClick={handleRenameForm} disabled={!selectedForm}>Rename</Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleDeleteForm}
+                      disabled={!selectedForm || selectedCharacterForms.length <= 1}
+                      className="border-zinc-700 text-zinc-300 hover:text-red-300 hover:border-red-500/60"
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                  <p className="text-xs text-zinc-500 mt-2">
+                    Current form: {selectedForm?.name || '--'}
+                  </p>
                 </div>
                 {!!selectedCharacter.tags?.length && (
                   <div className="flex flex-wrap gap-2 mb-4">
@@ -365,13 +505,13 @@ export function CharacterLibrary() {
                     {latestSheet?.url ? (
                       <CharacterSheetImage
                         url={latestSheet.url}
-                        name={selectedCharacter.name}
+                        name={`${selectedCharacter.name} · ${selectedForm?.name || 'Form'}`}
                         onClick={() => setPreviewUrl(latestSheet.url)}
                       />
                     ) : (
                       <div className="rounded-2xl border border-dashed border-zinc-700 px-4 py-10 text-center bg-zinc-950/35">
                         <p className="text-sm text-zinc-400 mb-3">No turnaround sheet yet.</p>
-                        <Button size="sm" onClick={() => openInTurnaround(selectedCharacter.id)}>Create in Turnaround</Button>
+                        <Button size="sm" onClick={() => openInTurnaround(selectedCharacter.id, selectedForm?.id)}>Create in Turnaround</Button>
                       </div>
                     )}
                   </div>
@@ -401,7 +541,7 @@ export function CharacterLibrary() {
                             size="sm"
                             variant="outline"
                             className="mt-2"
-                            onClick={() => openInTurnaround(selectedCharacter.id)}
+                            onClick={() => openInTurnaround(selectedCharacter.id, selectedForm?.id)}
                           >
                             Load in Turnaround
                           </Button>
