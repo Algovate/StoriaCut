@@ -141,75 +141,106 @@ export function PromptProfilePanel({
 
           {editorMode === 'advanced' && (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                <label className="text-zinc-400">
-                  Mode
-                  <select
-                    value={profile.mode}
-                    onChange={(e) => onPatchProfile({ mode: e.target.value === 'replace' ? 'replace' : 'append' })}
-                    className="ml-2 rounded border border-zinc-700 bg-zinc-950 px-1.5 py-0.5 text-zinc-200"
-                  >
-                    <option value="append">append</option>
-                    <option value="replace">replace</option>
-                  </select>
+              <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/40 p-2">
+                <label className="text-zinc-400 text-[11px] uppercase tracking-wide">
+                  Merge mode
                 </label>
-                <div className="flex flex-wrap gap-3 text-zinc-400">
-                  <span className="text-zinc-500">Apply to</span>
-                  <label className="inline-flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={profile.applyTo.image}
-                      onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, image: e.target.checked } })}
-                      className="rounded border-zinc-700 bg-zinc-950"
-                    />
-                    image
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={profile.applyTo.video}
-                      onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, video: e.target.checked } })}
-                      className="rounded border-zinc-700 bg-zinc-950"
-                    />
-                    video
-                  </label>
-                  <label className="inline-flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={profile.applyTo.turnaround}
-                      onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, turnaround: e.target.checked } })}
-                      className="rounded border-zinc-700 bg-zinc-950"
-                    />
-                    turnaround
-                  </label>
-                </div>
+                <select
+                  value={profile.mode}
+                  onChange={(e) => onPatchProfile({ mode: e.target.value === 'replace' ? 'replace' : 'append' })}
+                  className="w-fit rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-zinc-200"
+                >
+                  <option value="append">Append</option>
+                  <option value="replace">Replace</option>
+                </select>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                <textarea
-                  value={profile.imageOverride?.positiveSuffix || ''}
-                  onChange={(e) => onPatchProfileBlock('imageOverride', 'positiveSuffix', e.target.value)}
-                  placeholder="Image override positive suffix"
-                  className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20"
-                />
-                <textarea
-                  value={profile.videoOverride?.positiveSuffix || ''}
-                  onChange={(e) => onPatchProfileBlock('videoOverride', 'positiveSuffix', e.target.value)}
-                  placeholder="Video override positive suffix"
-                  className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20"
-                />
-                <textarea
-                  value={profile.turnaroundOverride?.positiveSuffix || ''}
-                  onChange={(e) => onPatchProfileBlock('turnaroundOverride', 'positiveSuffix', e.target.value)}
-                  placeholder="Turnaround override positive suffix"
-                  className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20"
-                />
-                <textarea
-                  value={profile.videoOverride?.negativePrompt || ''}
-                  onChange={(e) => onPatchProfileBlock('videoOverride', 'negativePrompt', e.target.value)}
-                  placeholder="Video override negative prompt"
-                  className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20"
-                />
+              <div className="space-y-2">
+                <div className="text-[11px] font-medium text-zinc-500 uppercase tracking-wide">
+                  Target Overrides
+                </div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-zinc-800 bg-zinc-900/35 p-2 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium text-zinc-100">Image</div>
+                      <label className="inline-flex items-center gap-1.5 text-zinc-400 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={profile.applyTo.image}
+                          onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, image: e.target.checked } })}
+                          className="rounded border-zinc-700 bg-zinc-950"
+                        />
+                        Apply
+                      </label>
+                    </div>
+                    <textarea
+                      value={profile.imageOverride?.positiveSuffix || ''}
+                      onChange={(e) => onPatchProfileBlock('imageOverride', 'positiveSuffix', e.target.value)}
+                      placeholder="Positive suffix"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                    <textarea
+                      value={profile.imageOverride?.negativePrompt || ''}
+                      onChange={(e) => onPatchProfileBlock('imageOverride', 'negativePrompt', e.target.value)}
+                      placeholder="Negative prompt (comma separated)"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                  </div>
+
+                  <div className="rounded-lg border border-blue-800/50 bg-blue-950/10 p-2 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium text-blue-200">Video</div>
+                      <label className="inline-flex items-center gap-1.5 text-zinc-300 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={profile.applyTo.video}
+                          onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, video: e.target.checked } })}
+                          className="rounded border-zinc-700 bg-zinc-950"
+                        />
+                        Apply
+                      </label>
+                    </div>
+                    <textarea
+                      value={profile.videoOverride?.positiveSuffix || ''}
+                      onChange={(e) => onPatchProfileBlock('videoOverride', 'positiveSuffix', e.target.value)}
+                      placeholder="Positive suffix (used by Panel/Video generation)"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                    <textarea
+                      value={profile.videoOverride?.negativePrompt || ''}
+                      onChange={(e) => onPatchProfileBlock('videoOverride', 'negativePrompt', e.target.value)}
+                      placeholder="Negative prompt (comma separated)"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                  </div>
+
+                  <div className="rounded-lg border border-zinc-800 bg-zinc-900/35 p-2 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="text-sm font-medium text-zinc-100">Turnaround</div>
+                      <label className="inline-flex items-center gap-1.5 text-zinc-400 text-[11px]">
+                        <input
+                          type="checkbox"
+                          checked={profile.applyTo.turnaround}
+                          onChange={(e) => onPatchProfile({ applyTo: { ...profile.applyTo, turnaround: e.target.checked } })}
+                          className="rounded border-zinc-700 bg-zinc-950"
+                        />
+                        Apply
+                      </label>
+                    </div>
+                    <textarea
+                      value={profile.turnaroundOverride?.positiveSuffix || ''}
+                      onChange={(e) => onPatchProfileBlock('turnaroundOverride', 'positiveSuffix', e.target.value)}
+                      placeholder="Positive suffix"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                    <textarea
+                      value={profile.turnaroundOverride?.negativePrompt || ''}
+                      onChange={(e) => onPatchProfileBlock('turnaroundOverride', 'negativePrompt', e.target.value)}
+                      placeholder="Negative prompt (comma separated)"
+                      className="rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-200 h-20 w-full"
+                    />
+                  </div>
+                </div>
               </div>
             </>
           )}

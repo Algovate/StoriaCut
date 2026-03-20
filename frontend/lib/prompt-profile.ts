@@ -57,10 +57,12 @@ function blockForTarget(profile: PromptProfile, target: PromptProfileTarget): Pr
 
 function mergeBlock(base: PromptProfileBlock, override?: PromptProfileBlock, mode: PromptProfile['mode'] = 'append'): PromptProfileBlock {
   if (mode === 'replace') {
+    // In replace mode, target override is authoritative and may intentionally be empty.
+    // Falling back to base here prevents users from clearing inherited fields.
     return {
-      positivePrefix: cleanText(override?.positivePrefix) || cleanText(base.positivePrefix),
-      positiveSuffix: cleanText(override?.positiveSuffix) || cleanText(base.positiveSuffix),
-      negativePrompt: cleanText(override?.negativePrompt) || cleanText(base.negativePrompt),
+      positivePrefix: cleanText(override?.positivePrefix),
+      positiveSuffix: cleanText(override?.positiveSuffix),
+      negativePrompt: cleanText(override?.negativePrompt),
     }
   }
 
