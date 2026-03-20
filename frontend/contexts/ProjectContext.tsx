@@ -75,6 +75,9 @@ interface ProjectContextType {
   setGenSpaceIntent: (intent: GenSpaceIntent | null) => void
   pendingRetakeUpdate: PendingRetakeUpdate | null
   setPendingRetakeUpdate: (update: PendingRetakeUpdate | null) => void
+  pendingEditorPanelFocus: PendingEditorPanelFocus | null
+  setPendingEditorPanelFocus: (focus: PendingEditorPanelFocus | null) => void
+  requestEditorPanelFocus: (panelId: string) => void
   genSpaceSelectedCharacterId: string | null
   setGenSpaceSelectedCharacterId: (characterId: string | null) => void
   genSpaceSelectedCharacterFormId: string | null
@@ -97,6 +100,11 @@ export interface PendingRetakeUpdate {
   assetId: string
   clipIds: string[]
   newTakeIndex: number
+}
+
+export interface PendingEditorPanelFocus {
+  panelId: string
+  requestId: number
 }
 
 export interface GenSpaceIntent {
@@ -472,6 +480,7 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
   const [currentTab, setCurrentTab] = useState<ProjectTab>('gen-space')
   const [genSpaceIntent, setGenSpaceIntent] = useState<GenSpaceIntent | null>(null)
   const [pendingRetakeUpdate, setPendingRetakeUpdate] = useState<PendingRetakeUpdate | null>(null)
+  const [pendingEditorPanelFocus, setPendingEditorPanelFocus] = useState<PendingEditorPanelFocus | null>(null)
   const [genSpaceSelectedCharacterId, setGenSpaceSelectedCharacterId] = useState<string | null>(null)
   const [genSpaceSelectedCharacterFormId, setGenSpaceSelectedCharacterFormId] = useState<string | null>(null)
   const [globalNotice, setGlobalNotice] = useState<GlobalNotice | null>(null)
@@ -970,6 +979,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
     setCurrentView('playground')
   }, [])
 
+  const requestEditorPanelFocus = useCallback((panelId: string) => {
+    if (!panelId) return
+    setPendingEditorPanelFocus({ panelId, requestId: Date.now() })
+  }, [])
+
   const clearGlobalNotice = useCallback(() => {
     if (globalNoticeTimerRef.current !== null) {
       window.clearTimeout(globalNoticeTimerRef.current)
@@ -1048,6 +1062,9 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       setGenSpaceIntent,
       pendingRetakeUpdate,
       setPendingRetakeUpdate,
+      pendingEditorPanelFocus,
+      setPendingEditorPanelFocus,
+      requestEditorPanelFocus,
       genSpaceSelectedCharacterId,
       setGenSpaceSelectedCharacterId,
       genSpaceSelectedCharacterFormId,

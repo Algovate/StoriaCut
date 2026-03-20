@@ -171,6 +171,7 @@ export interface PanelNode {
   id: string
   order: number
   sceneId?: string
+  priority?: PanelPriority
   title?: string
   action: string
   panelSizeText?: string
@@ -194,6 +195,16 @@ export interface PanelNode {
   shotTimelinePlanJson?: string
   startFrameAssetId?: string
   generatedAssetIds?: string[]
+}
+
+export type PanelPriority = 1 | 2 | 3
+export type PanelDerivedStatus = 'unlinked' | 'ready' | 'generated'
+
+export interface ScenePanelsQueryState {
+  sceneFilter: 'all' | 'unassigned' | string
+  search: string
+  statusFilter: 'all' | PanelDerivedStatus
+  sort: 'scene-panel-order'
 }
 
 export type StoryStage =
@@ -608,7 +619,7 @@ export interface Project {
 }
 
 export type ViewType = 'home' | 'project' | 'playground'
-export type ProjectTab = 'gen-space' | 'video-editor' | 'character-library' | 'project-settings'
+export type ProjectTab = 'gen-space' | 'video-editor' | 'scene-panels' | 'character-library' | 'project-settings'
 
 // Default tracks for new timelines
 export const DEFAULT_TRACKS: Track[] = [

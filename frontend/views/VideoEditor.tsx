@@ -33,7 +33,6 @@ import {
   type ToolType, PRIMARY_TOOLS, TRIM_TOOLS,
   AUTOSAVE_DELAY, CUT_POINT_TOLERANCE, DEFAULT_DISSOLVE_DURATION,
   type EditorLayout, DEFAULT_LAYOUT, LAYOUT_LIMITS,
-  type FloatingPanelLayout, DEFAULT_SCENE_PANELS_FLOATING_LAYOUT, SCENE_PANELS_FLOATING_STORAGE_KEY, clampFloatingLayoutToViewport,
   getShortcutLabel, tooltipLabel, loadLayout, saveLayout, clampVal,
   migrateClip, migrateTracks, // EFFECTS HIDDEN: removed getClipEffectStyles
   formatTime, parseTime, getColorLabel,
@@ -45,7 +44,6 @@ import { AssetContextMenu } from './editor/AssetContextMenu'
 import { TakeContextMenu } from './editor/TakeContextMenu'
 import { ClipPropertiesPanel } from './editor/ClipPropertiesPanel'
 import { SubtitlePropertiesPanel } from './editor/SubtitlePropertiesPanel'
-import { ScenePanelsPanel } from './editor/ScenePanelsPanel'
 import { SourceMonitor } from './editor/SourceMonitor'
 import { ProgramMonitor } from './editor/ProgramMonitor'
 import { useUndoRedo } from './editor/useUndoRedo'
@@ -76,15 +74,13 @@ const TRACK_FWD_ALL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(TRACK
 const TRACK_FWD_ONE_SVG = `<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M8 6l6 6-6 6'/></svg>`
 const TRACK_FWD_ONE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(TRACK_FWD_ONE_SVG)}") 12 12, e-resize`
 const COMPACT_DURATION_ONLY_ZOOM_THRESHOLD = 0.6
-
-type ScenePanelsFloatingState = FloatingPanelLayout & { zIndex: number }
 export function VideoEditor() {
   const { 
     currentProject, currentProjectId, ingestAsset, localizeAssetSource, resolveClipAsset, replaceAssets, deleteAsset, updateAssetMeta,
     addTakeToAsset, deleteTakeFromAsset, setAssetActiveTake,
     addTimeline, deleteTimeline, renameTimeline, duplicateTimeline,
     setActiveTimeline, updateTimeline, getActiveTimeline,
-    setCurrentTab, pendingRetakeUpdate, setPendingRetakeUpdate, setGenSpaceIntent,
+    setCurrentTab, pendingRetakeUpdate, setPendingRetakeUpdate, pendingEditorPanelFocus, setPendingEditorPanelFocus, setGenSpaceIntent,
     notifyGlobal,
   } = useProjects()
 
@@ -242,26 +238,6 @@ export function VideoEditor() {
   
   // Right properties panel: user-controlled open/close (not tied to selection)
   const [showPropertiesPanel, setShowPropertiesPanel] = useState(false)
-  const [scenePanelsFloatingLayout, setScenePanelsFloatingLayout] = useState<ScenePanelsFloatingState>(() => {
-    const fallback = { ...DEFAULT_SCENE_PANELS_FLOATING_LAYOUT }
-    try {
-      const raw = localStorage.getItem(SCENE_PANELS_FLOATING_STORAGE_KEY)
-      if (!raw) return { ...fallback, zIndex: 80 }
-      const parsed = JSON.parse(raw) as Partial<FloatingPanelLayout>
-      const merged: FloatingPanelLayout = {
-        open: typeof parsed.open === 'boolean' ? parsed.open : fallback.open,
-        left: Number.isFinite(parsed.left) ? Number(parsed.left) : fallback.left,
-        top: Number.isFinite(parsed.top) ? Number(parsed.top) : fallback.top,
-        width: Number.isFinite(parsed.width) ? Number(parsed.width) : fallback.width,
-        height: Number.isFinite(parsed.height) ? Number(parsed.height) : fallback.height,
-      }
-      if (typeof window === 'undefined') return { ...merged, zIndex: 80 }
-      return { ...clampFloatingLayoutToViewport(merged, window.innerWidth, window.innerHeight), zIndex: 80 }
-    } catch {
-      return { ...fallback, zIndex: 80 }
-    }
-  })
-  const floatingScenePanelsZRef = useRef(80)
   const [showLeftPanel, setShowLeftPanel] = useState(true)
 
   // Clip properties panel collapsible sections
@@ -361,8 +337,6 @@ export function VideoEditor() {
     clipId: string; x: number; y: number
   } | null>(null)
   const clipContextMenuRef = useRef<HTMLDivElement>(null)
-  const scenePanelsDragRef = useRef<{ startX: number; startY: number; startLeft: number; startTop: number } | null>(null)
-  const scenePanelsResizeRef = useRef<{ startX: number; startY: number; startWidth: number; startHeight: number } | null>(null)
   
   // Track which timeline is loaded locally so we can detect switches
   const loadedTimelineIdRef = useRef<string | null>(null)
@@ -416,138 +390,9 @@ export function VideoEditor() {
     document.body.style.userSelect = 'none'
   }, [layout])
 
-  const focusScenePanelsPanel = useCallback(() => {
-    floatingScenePanelsZRef.current += 1
-    setScenePanelsFloatingLayout((prev) => ({
-      ...prev,
-      zIndex: floatingScenePanelsZRef.current,
-    }))
-  }, [])
-
-  const openScenePanelsFloating = useCallback(() => {
-    floatingScenePanelsZRef.current += 1
-    setScenePanelsFloatingLayout((prev) => ({
-      ...prev,
-      open: true,
-      zIndex: floatingScenePanelsZRef.current,
-    }))
-  }, [])
-
-  const handleScenePanelsDragStart = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    scenePanelsDragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startLeft: scenePanelsFloatingLayout.left,
-      startTop: scenePanelsFloatingLayout.top,
-    }
-    focusScenePanelsPanel()
-
-    const handleMove = (ev: MouseEvent) => {
-      const drag = scenePanelsDragRef.current
-      if (!drag) return
-      const nextLeft = drag.startLeft + (ev.clientX - drag.startX)
-      const nextTop = drag.startTop + (ev.clientY - drag.startY)
-      setScenePanelsFloatingLayout((prev) => {
-        const clamped = clampFloatingLayoutToViewport(
-          { ...prev, left: nextLeft, top: nextTop },
-          window.innerWidth,
-          window.innerHeight,
-        )
-        return { ...clamped, zIndex: prev.zIndex }
-      })
-    }
-
-    const handleUp = () => {
-      scenePanelsDragRef.current = null
-      document.removeEventListener('mousemove', handleMove)
-      document.removeEventListener('mouseup', handleUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-
-    document.addEventListener('mousemove', handleMove)
-    document.addEventListener('mouseup', handleUp)
-    document.body.style.cursor = 'move'
-    document.body.style.userSelect = 'none'
-  }, [focusScenePanelsPanel, scenePanelsFloatingLayout.left, scenePanelsFloatingLayout.top])
-
-  const handleScenePanelsResizeStart = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    e.stopPropagation()
-    scenePanelsResizeRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      startWidth: scenePanelsFloatingLayout.width,
-      startHeight: scenePanelsFloatingLayout.height,
-    }
-    focusScenePanelsPanel()
-
-    const handleMove = (ev: MouseEvent) => {
-      const resize = scenePanelsResizeRef.current
-      if (!resize) return
-      const nextWidth = resize.startWidth + (ev.clientX - resize.startX)
-      const nextHeight = resize.startHeight + (ev.clientY - resize.startY)
-      setScenePanelsFloatingLayout((prev) => {
-        const clamped = clampFloatingLayoutToViewport(
-          { ...prev, width: nextWidth, height: nextHeight },
-          window.innerWidth,
-          window.innerHeight,
-        )
-        return { ...clamped, zIndex: prev.zIndex }
-      })
-    }
-
-    const handleUp = () => {
-      scenePanelsResizeRef.current = null
-      document.removeEventListener('mousemove', handleMove)
-      document.removeEventListener('mouseup', handleUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-
-    document.addEventListener('mousemove', handleMove)
-    document.addEventListener('mouseup', handleUp)
-    document.body.style.cursor = 'nwse-resize'
-    document.body.style.userSelect = 'none'
-  }, [focusScenePanelsPanel, scenePanelsFloatingLayout.height, scenePanelsFloatingLayout.width])
-  
   const handleResetLayout = useCallback(() => {
     setLayout({ ...DEFAULT_LAYOUT })
-    setScenePanelsFloatingLayout((prev) => ({
-      ...DEFAULT_SCENE_PANELS_FLOATING_LAYOUT,
-      zIndex: prev.zIndex,
-    }))
     saveLayout({ ...DEFAULT_LAYOUT })
-  }, [])
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        SCENE_PANELS_FLOATING_STORAGE_KEY,
-        JSON.stringify({
-          open: scenePanelsFloatingLayout.open,
-          left: scenePanelsFloatingLayout.left,
-          top: scenePanelsFloatingLayout.top,
-          width: scenePanelsFloatingLayout.width,
-          height: scenePanelsFloatingLayout.height,
-        }),
-      )
-    } catch {
-      // ignore storage failures
-    }
-  }, [scenePanelsFloatingLayout])
-
-  useEffect(() => {
-    const handleWindowResize = () => {
-      setScenePanelsFloatingLayout((prev) => {
-        const clamped = clampFloatingLayoutToViewport(prev, window.innerWidth, window.innerHeight)
-        return { ...clamped, zIndex: prev.zIndex }
-      })
-    }
-    window.addEventListener('resize', handleWindowResize)
-    return () => window.removeEventListener('resize', handleWindowResize)
   }, [])
 
   const handleSaveLayoutPreset = useCallback((name: string) => {
@@ -736,15 +581,6 @@ export function VideoEditor() {
     if (!clip.assetId) return clip.storyMeta
     return inferredStoryMetaByAssetId.get(clip.assetId) || clip.storyMeta
   }, [inferredStoryMetaByAssetId])
-  const panelIdsWithClips = useMemo(() => {
-    const ids = new Set<string>()
-    for (const clip of clips) {
-      const panelId = getEffectiveStoryMeta(clip)?.panelId
-      if (panelId) ids.add(panelId)
-    }
-    return ids
-  }, [clips, getEffectiveStoryMeta])
-
   useEffect(() => {
     if (sceneFilterId !== 'all' && !storyScenes.some(scene => scene.id === sceneFilterId)) {
       setSceneFilterId('all')
@@ -1918,16 +1754,6 @@ export function VideoEditor() {
     setCurrentTab('gen-space')
   }, [getEffectiveStoryMeta, handleCaptureFrameForVideo, handleCreateVideoFromAudio, setCurrentTab, setGenSpaceIntent])
 
-  const handleGenerateFromPanelId = useCallback((panelId: string) => {
-    if (!panelId) return
-    setGenSpaceIntent({
-      type: 'panel',
-      sourcePanelId: panelId,
-      mode: 'video',
-    })
-    setCurrentTab('gen-space')
-  }, [setCurrentTab, setGenSpaceIntent])
-
   const handleJumpToPanel = useCallback((panelId: string) => {
     const targetClip = clips
       .filter((clip) => {
@@ -2024,6 +1850,12 @@ export function VideoEditor() {
     }))
     setPendingRetakeUpdate(null)
   }, [pendingRetakeUpdate, setPendingRetakeUpdate, setClips])
+
+  useEffect(() => {
+    if (!pendingEditorPanelFocus) return
+    handleJumpToPanel(pendingEditorPanelFocus.panelId)
+    setPendingEditorPanelFocus(null)
+  }, [handleJumpToPanel, pendingEditorPanelFocus, setPendingEditorPanelFocus])
 
   // Populate fullscreen ref for keyboard handler
   toggleFullscreenRef.current = toggleFullscreen
@@ -2583,57 +2415,6 @@ export function VideoEditor() {
       </div> {/* end Main Editor Area */}
       </div> {/* end Top Area */}
 
-        {storyPanels.length > 0 && scenePanelsFloatingLayout.open && (
-          <div
-            className="fixed rounded-md border border-zinc-700 bg-zinc-900 shadow-2xl shadow-black/60 overflow-hidden"
-            style={{
-              left: scenePanelsFloatingLayout.left,
-              top: scenePanelsFloatingLayout.top,
-              width: scenePanelsFloatingLayout.width,
-              height: scenePanelsFloatingLayout.height,
-              zIndex: scenePanelsFloatingLayout.zIndex,
-            }}
-            onMouseDown={focusScenePanelsPanel}
-          >
-            <div
-              className="h-9 px-3 border-b border-zinc-700 bg-zinc-800/90 flex items-center justify-between cursor-move select-none"
-              onMouseDown={handleScenePanelsDragStart}
-            >
-              <div className="text-xs font-medium text-zinc-100">Scene / Panels</div>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setScenePanelsFloatingLayout((prev) => ({ ...prev, open: false }))
-                  }}
-                  className="w-6 h-6 rounded text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors flex items-center justify-center"
-                  title="Close Scene / Panels panel"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="h-[calc(100%-2.25rem)] min-h-0">
-              <ScenePanelsPanel
-                storyScenes={storyScenes}
-                storyPanels={storyPanels}
-                sceneFilterId={sceneFilterId}
-                panelFilterId={panelFilterId}
-                setSceneFilterId={setSceneFilterId}
-                setPanelFilterId={setPanelFilterId}
-                onToGen={handleGenerateFromPanelId}
-                onJumpToPanel={handleJumpToPanel}
-                panelIdsWithClips={panelIdsWithClips}
-              />
-            </div>
-            <div
-              className="absolute right-0 bottom-0 w-3.5 h-3.5 cursor-nwse-resize"
-              onMouseDown={handleScenePanelsResizeStart}
-              title="Resize Scene / Panels panel"
-            />
-          </div>
-        )}
-        
         {/* Timeline Info Bar (shuttle indicator only — timecode moved to ruler area) */}
         {shuttleSpeed !== 0 && (
           <div className="h-6 bg-zinc-900 border-t border-zinc-800 flex items-center px-4">
@@ -2940,31 +2721,6 @@ export function VideoEditor() {
               </button>
             </Tooltip>
 
-            {storyPanels.length > 0 && (
-              <>
-                <div className="w-6 h-px bg-zinc-700 my-1 flex-shrink-0" />
-                <Tooltip content="Toggle Scene/Panels panel" side="right">
-                  <button
-                    onClick={() => {
-                      if (scenePanelsFloatingLayout.open) {
-                        setScenePanelsFloatingLayout((prev) => ({ ...prev, open: false }))
-                      } else {
-                        openScenePanelsFloating()
-                      }
-                    }}
-                    className={`p-1.5 rounded-lg transition-colors flex-shrink-0 ${
-                      scenePanelsFloatingLayout.open
-                        ? 'bg-blue-600 text-white'
-                        : 'text-zinc-400 hover:bg-zinc-800 hover:text-white'
-                    }`}
-                    title={scenePanelsFloatingLayout.open ? 'Hide Scene/Panels panel' : 'Show Scene/Panels panel'}
-                  >
-                    <Film className="h-4 w-4" />
-                  </button>
-                </Tooltip>
-              </>
-            )}
-            
             {/* EFFECTS HIDDEN - FX button hidden because effects are not applied during export
             <div className="w-6 h-px bg-zinc-700 my-1 flex-shrink-0" />
 
