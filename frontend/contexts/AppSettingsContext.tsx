@@ -23,6 +23,7 @@ export interface AppSettings {
   hasVolcApiKey: boolean
   hasYunwuApiKey: boolean
   hasMinimaxApiKey: boolean
+  yunwuTaskTimeoutSeconds: number
   userPrefersApiVideoGenerations: boolean
   hasGeminiApiKey: boolean
   hasStoriaApiToken: boolean
@@ -44,6 +45,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   hasVolcApiKey: false,
   hasYunwuApiKey: false,
   hasMinimaxApiKey: false,
+  yunwuTaskTimeoutSeconds: 900,
   userPrefersApiVideoGenerations: false,
   hasGeminiApiKey: false,
   hasStoriaApiToken: false,
@@ -105,6 +107,7 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     hasVolcApiKey: data.hasVolcApiKey ?? DEFAULT_APP_SETTINGS.hasVolcApiKey,
     hasYunwuApiKey: data.hasYunwuApiKey ?? DEFAULT_APP_SETTINGS.hasYunwuApiKey,
     hasMinimaxApiKey: data.hasMinimaxApiKey ?? DEFAULT_APP_SETTINGS.hasMinimaxApiKey,
+    yunwuTaskTimeoutSeconds: data.yunwuTaskTimeoutSeconds ?? DEFAULT_APP_SETTINGS.yunwuTaskTimeoutSeconds,
     userPrefersApiVideoGenerations: data.userPrefersApiVideoGenerations ?? DEFAULT_APP_SETTINGS.userPrefersApiVideoGenerations,
     hasGeminiApiKey: data.hasGeminiApiKey ?? DEFAULT_APP_SETTINGS.hasGeminiApiKey,
     hasStoriaApiToken: data.hasStoriaApiToken ?? DEFAULT_APP_SETTINGS.hasStoriaApiToken,
@@ -245,6 +248,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
           hasVolcApiKey: _v,
           hasYunwuApiKey: _y,
           hasMinimaxApiKey: _m,
+          yunwuTaskTimeoutSeconds: _yt,
           hasGeminiApiKey: _c,
           hasStoriaApiToken: _s,
           ...syncPayload

@@ -25,6 +25,11 @@ class YunwuProviderClientImpl:
     ) -> None:
         self._http = http
         self._base_url = yunwu_api_base_url.rstrip("/")
+        self._task_timeout_seconds = 900
+
+    def configure_task_timeout_seconds(self, timeout_seconds: int) -> None:
+        # Keep runtime-configured values in a safe, bounded range.
+        self._task_timeout_seconds = max(300, min(1800, int(timeout_seconds)))
 
     def supports_end_frame_constraint(self, *, model: str) -> bool:
         del model
@@ -161,7 +166,8 @@ class YunwuProviderClientImpl:
 
     def _poll_task_and_download_video(self, *, api_key: str, task_id: str) -> bytes:
         status_url = f"{self._base_url}{DEFAULT_VIDEO_QUERY_ENDPOINT}?id={task_id}"
-        for _ in range(180):
+        deadline = time.monotonic() + self._task_timeout_seconds
+        while time.monotonic() < deadline:
             response = self._http.get(status_url, headers=self._json_headers(api_key), timeout=30)
             if response.status_code != 200:
                 err = response.text[:500] if response.text else "Unknown error"
@@ -181,7 +187,7 @@ class YunwuProviderClientImpl:
 
             time.sleep(2)
 
-        raise RuntimeError("Yunwu task polling timed out")
+        raise RuntimeError(f"Yunwu task polling timed out after {self._task_timeout_seconds} seconds")
 
     def _download_binary(self, url: str, *, timeout: int, stage: str) -> bytes:
         download = self._http.get(url, timeout=timeout)

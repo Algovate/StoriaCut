@@ -20,6 +20,7 @@ class TestGetSettings:
         assert data["hasVolcApiKey"] is False
         assert data["hasYunwuApiKey"] is False
         assert data["hasMinimaxApiKey"] is False
+        assert data["yunwuTaskTimeoutSeconds"] == 900
         assert data["userPrefersApiVideoGenerations"] is False
         assert data["useLocalTextEncoder"] is False
         assert data["fastModel"] == {"useUpscaler": True}
@@ -136,6 +137,16 @@ class TestPostSettings:
         r = client.post("/api/settings", json={"userPrefersApiVideoGenerations": True})
         assert r.status_code == 200
         assert test_state.state.app_settings.user_prefers_api_video_generations is True
+
+    def test_update_yunwu_task_timeout_seconds(self, client, test_state):
+        r = client.post("/api/settings", json={"yunwuTaskTimeoutSeconds": 900})
+        assert r.status_code == 200
+        assert test_state.state.app_settings.yunwu_task_timeout_seconds == 900
+
+    def test_update_yunwu_task_timeout_seconds_clamped(self, client, test_state):
+        r = client.post("/api/settings", json={"yunwuTaskTimeoutSeconds": 30})
+        assert r.status_code == 200
+        assert test_state.state.app_settings.yunwu_task_timeout_seconds == 300
 
     def test_update_storia_base_url(self, client, test_state):
         r = client.post("/api/settings", json={"storiaBaseUrl": "http://localhost:3010"})

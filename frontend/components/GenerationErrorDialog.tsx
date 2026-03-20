@@ -47,6 +47,10 @@ const ERROR_RULES: ErrorRule[] = [
     message: 'Yunwu is currently overloaded. Wait a moment and retry, or switch to Seedance-Pro.',
   },
   {
+    match: (_raw, lower) => lower.includes('yunwu task failed') && (lower.includes('超时') || lower.includes('timeout')),
+    message: 'Cloud generation timed out. Increase Yunwu task timeout in Settings > API Keys, then retry.',
+  },
+  {
     match: (_raw, lower) => lower.includes('video_multi_reference_required'),
     message: 'Multi-reference mode requires at least one reference image.',
   },

@@ -528,6 +528,14 @@ class VideoGenerationHandler(StateHandlerBase):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         return self._outputs_dir / f"video_{timestamp}_{self._make_generation_id()}.mp4"
 
+    def _configure_provider_runtime_for_request(self, provider: str) -> None:
+        if provider != "yunwu":
+            return
+        configure = getattr(self._video_provider_client, "configure_yunwu_task_timeout_seconds", None)
+        if not callable(configure):
+            return
+        configure(self.state.app_settings.yunwu_task_timeout_seconds)
+
     def _generate_forced_api(self, req: GenerateVideoRequest) -> GenerateVideoResponse:
         if self._generation.is_generation_running():
             raise HTTPError(409, "Generation already in progress")
@@ -556,6 +564,7 @@ class VideoGenerationHandler(StateHandlerBase):
             logger.info("Forced API generation route selected (key_present=%s)", bool(api_key))
             if not api_key:
                 raise HTTPError(400, _pick_missing_api_key_error(provider))
+            self._configure_provider_runtime_for_request(provider)
 
             resolution_label = req.resolution
             if not _is_resolution_allowed_for_model(requested_model, resolution_label):
@@ -587,6 +596,7 @@ class VideoGenerationHandler(StateHandlerBase):
                 api_key = _pick_forced_api_key(provider=provider, state=self.state)
                 if not api_key:
                     raise HTTPError(400, _pick_missing_api_key_error(provider))
+                self._configure_provider_runtime_for_request(provider)
                 if api_resolution != A2V_FORCED_API_RESOLUTION:
                     logger.warning("A2V requested with resolution=%s; overriding to '%s'", api_resolution, A2V_FORCED_API_RESOLUTION)
                 api_resolution = A2V_FORCED_API_RESOLUTION

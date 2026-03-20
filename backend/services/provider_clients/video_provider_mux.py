@@ -16,6 +16,11 @@ class VideoProviderMux:
         self._volc_client = volc_client
         self._yunwu_client = yunwu_client
 
+    def configure_yunwu_task_timeout_seconds(self, timeout_seconds: int) -> None:
+        configure = getattr(self._yunwu_client, "configure_task_timeout_seconds", None)
+        if callable(configure):
+            configure(timeout_seconds)
+
     def supports_end_frame_constraint(self, *, model: str) -> bool:
         return self._client_for_model(model).supports_end_frame_constraint(model=model)
 

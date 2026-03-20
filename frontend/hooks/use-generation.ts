@@ -116,7 +116,7 @@ function getPhaseMessage(phase: string): string {
 }
 
 export function useGeneration(): UseGenerationReturn {
-  const { settings: appSettings, forceApiGenerations, refreshSettings } = useAppSettings()
+  const { settings: appSettings, forceApiGenerations, shouldVideoGenerateWithApi, refreshSettings } = useAppSettings()
   const [state, setState] = useState<GenerationState>({
     isGenerating: false,
     progress: 0,
@@ -142,9 +142,11 @@ export function useGeneration(): UseGenerationReturn {
     videoReferenceMode?: VideoReferenceMode,
     referenceImagePaths?: string[],
   ) => {
-    const statusMsg = settings.model === 'pro'
-      ? 'Loading Pro model & generating...'
-      : 'Generating video...'
+    const statusMsg = shouldVideoGenerateWithApi
+      ? 'Submitting to cloud provider...'
+      : settings.model === 'pro'
+        ? 'Loading Pro model & generating...'
+        : 'Generating video...'
 
     setState({
       isGenerating: true,
@@ -234,7 +236,9 @@ export function useGeneration(): UseGenerationReturn {
             // Polling complete means backend state is finalized, but request can still be in-flight.
             if (data.phase === 'complete' || data.status === 'complete') {
               displayProgress = 95
-              statusMessage = 'Finalizing...'
+              statusMessage = shouldVideoGenerateWithApi ? 'Cloud generation finishing...' : 'Finalizing...'
+            } else if (data.phase === 'inference' && shouldVideoGenerateWithApi) {
+              statusMessage = 'Still processing in cloud provider...'
             }
             
             lastPhase = data.phase
@@ -337,7 +341,7 @@ export function useGeneration(): UseGenerationReturn {
         clearInterval(progressInterval)
       }
     }
-  }, [])
+  }, [shouldVideoGenerateWithApi])
 
   const cancel = useCallback(async () => {
     // Abort the fetch request

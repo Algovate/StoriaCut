@@ -65,6 +65,7 @@ class AppSettings(SettingsBaseModel):
     volc_api_key: str = ""
     yunwu_api_key: str = ""
     minimax_api_key: str = ""
+    yunwu_task_timeout_seconds: int = 900
     user_prefers_api_video_generations: bool = False
     use_local_text_encoder: bool = False
     fast_model: FastModelSettings = Field(default_factory=FastModelSettings)
@@ -87,6 +88,11 @@ class AppSettings(SettingsBaseModel):
     @classmethod
     def _clamp_locked_seed(cls, value: Any) -> int:
         return _clamp_int(value, minimum=0, maximum=2_147_483_647, default=42)
+
+    @field_validator("yunwu_task_timeout_seconds", mode="before")
+    @classmethod
+    def _clamp_yunwu_task_timeout_seconds(cls, value: Any) -> int:
+        return _clamp_int(value, minimum=300, maximum=1800, default=900)
 
 
 SettingsModelT = TypeVar("SettingsModelT", bound=SettingsBaseModel)
@@ -138,6 +144,7 @@ class SettingsResponse(SettingsBaseModel):
     load_on_startup: bool = False
     has_volc_api_key: bool = False
     has_yunwu_api_key: bool = False
+    yunwu_task_timeout_seconds: int = 900
     has_minimax_api_key: bool = False
     user_prefers_api_video_generations: bool = False
     use_local_text_encoder: bool = False

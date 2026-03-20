@@ -27,6 +27,7 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
     settings,
     updateSettings,
     saveVolcApiKey,
+    saveYunwuApiKey,
     saveMinimaxApiKey,
     saveGeminiApiKey,
     saveStoriaApiToken,
@@ -39,6 +40,7 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
   const volcApiKeyInputRef = useRef<HTMLInputElement>(null)
   const [focusVolcApiKeyInputOnTabChange, setFocusVolcApiKeyInputOnTabChange] = useState(false)
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('')
+  const [yunwuApiKeyInput, setYunwuApiKeyInput] = useState('')
   const [minimaxApiKeyInput, setMinimaxApiKeyInput] = useState('')
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null)
   const [textEncoderStatus, setTextEncoderStatus] = useState<TextEncoderStatus | null>(null)
@@ -385,7 +387,7 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
       />
 
       {/* Modal */}
-      <div className="relative bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-xl mx-4">
+      <div className="relative bg-zinc-900 border border-zinc-700 rounded-xl shadow-2xl w-full max-w-4xl mx-4">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-800">
           <div className="flex items-center gap-2">
@@ -1003,6 +1005,81 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
                         <>
                           <AlertCircle className="h-3 w-3" />
                           API key required
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Yunwu API Key Section */}
+              <div className="space-y-4 pt-4 border-t border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <Film className="h-4 w-4 text-indigo-400" />
+                  <h3 className="text-sm font-semibold text-white">Yunwu API</h3>
+                </div>
+
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Yunwu key is used for Grok video generation. You can also configure cloud task timeout for long-running jobs.
+                </p>
+
+                <div className="bg-zinc-800/50 rounded-lg p-4 space-y-3">
+                  <div className="flex gap-2">
+                    <ApiKeyInput
+                      value={yunwuApiKeyInput}
+                      onChange={(e) => setYunwuApiKeyInput(e.target.value)}
+                      placeholder={settings.hasYunwuApiKey ? 'Enter new key to replace...' : 'Enter your Yunwu API key...'}
+                      stopPropagation
+                      className="flex-1"
+                    />
+                    <button
+                      onClick={() => {
+                        const trimmed = yunwuApiKeyInput.trim()
+                        if (!trimmed) return
+                        void saveYunwuApiKey(trimmed)
+                        setYunwuApiKeyInput('')
+                      }}
+                      disabled={!yunwuApiKeyInput.trim()}
+                      className="px-3 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-500 disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                    >
+                      Save Key
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2 items-center">
+                    <label className="text-xs text-zinc-400">Task timeout (seconds)</label>
+                    <input
+                      type="number"
+                      min={300}
+                      max={1800}
+                      step={60}
+                      value={settings.yunwuTaskTimeoutSeconds}
+                      onChange={(e) => {
+                        const next = Math.max(300, Math.min(1800, Number(e.target.value) || 900))
+                        onSettingsChange({ ...settings, yunwuTaskTimeoutSeconds: next })
+                      }}
+                      className="w-36 px-2 py-1.5 bg-zinc-900 border border-zinc-700 rounded text-sm text-white"
+                    />
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Default: 900 seconds (15 minutes). Recommended: 900-1200 seconds for long jobs.
+                  </p>
+
+                  <div className="flex items-center justify-between">
+                    <div className={`text-xs px-2 py-1 rounded inline-flex items-center gap-1.5 ${
+                      settings.hasYunwuApiKey
+                        ? 'bg-green-500/10 text-green-400'
+                        : 'bg-amber-500/10 text-amber-400'
+                    }`}>
+                      {settings.hasYunwuApiKey ? (
+                        <>
+                          <Check className="h-3 w-3" />
+                          Key configured
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-3 w-3" />
+                          Key required for Grok
                         </>
                       )}
                     </div>
