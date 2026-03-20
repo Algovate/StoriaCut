@@ -343,9 +343,9 @@ class SynthesizeTtsRequest(BaseModel):
     text: NonEmptyPrompt
     voiceId: str
     model: str = "speech-2.8-hd"
-    speed: float = 1.0
-    vol: float = 1.0
-    pitch: float = 0.0
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    vol: float = Field(default=10.0, ge=0.0, le=10.0)
+    pitch: float = Field(default=0.0, ge=0.0, le=2.0)
     languageBoost: str = "auto"
 
 

@@ -22,6 +22,7 @@ export interface AppSettings {
   loadOnStartup: boolean
   hasVolcApiKey: boolean
   hasYunwuApiKey: boolean
+  hasMinimaxApiKey: boolean
   userPrefersApiVideoGenerations: boolean
   hasGeminiApiKey: boolean
   hasStoriaApiToken: boolean
@@ -42,6 +43,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   loadOnStartup: true,
   hasVolcApiKey: false,
   hasYunwuApiKey: false,
+  hasMinimaxApiKey: false,
   userPrefersApiVideoGenerations: false,
   hasGeminiApiKey: false,
   hasStoriaApiToken: false,
@@ -67,6 +69,7 @@ interface AppSettingsContextValue {
   refreshSettings: () => Promise<void>
   saveVolcApiKey: (value: string) => Promise<void>
   saveYunwuApiKey: (value: string) => Promise<void>
+  saveMinimaxApiKey: (value: string) => Promise<void>
   saveGeminiApiKey: (value: string) => Promise<void>
   saveStoriaApiToken: (value: string) => Promise<void>
   forceApiGenerations: boolean
@@ -101,6 +104,7 @@ function normalizeAppSettings(data: Partial<AppSettings>): AppSettings {
     loadOnStartup: data.loadOnStartup ?? DEFAULT_APP_SETTINGS.loadOnStartup,
     hasVolcApiKey: data.hasVolcApiKey ?? DEFAULT_APP_SETTINGS.hasVolcApiKey,
     hasYunwuApiKey: data.hasYunwuApiKey ?? DEFAULT_APP_SETTINGS.hasYunwuApiKey,
+    hasMinimaxApiKey: data.hasMinimaxApiKey ?? DEFAULT_APP_SETTINGS.hasMinimaxApiKey,
     userPrefersApiVideoGenerations: data.userPrefersApiVideoGenerations ?? DEFAULT_APP_SETTINGS.userPrefersApiVideoGenerations,
     hasGeminiApiKey: data.hasGeminiApiKey ?? DEFAULT_APP_SETTINGS.hasGeminiApiKey,
     hasStoriaApiToken: data.hasStoriaApiToken ?? DEFAULT_APP_SETTINGS.hasStoriaApiToken,
@@ -240,6 +244,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
         const {
           hasVolcApiKey: _v,
           hasYunwuApiKey: _y,
+          hasMinimaxApiKey: _m,
           hasGeminiApiKey: _c,
           hasStoriaApiToken: _s,
           ...syncPayload
@@ -307,6 +312,19 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     await refreshSettings()
   }, [refreshSettings])
 
+  const saveMinimaxApiKey = useCallback(async (value: string) => {
+    const response = await backendFetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ minimaxApiKey: value }),
+    })
+    if (!response.ok) {
+      const detail = await response.text()
+      throw new Error(detail || 'Failed to save MiniMax API key.')
+    }
+    await refreshSettings()
+  }, [refreshSettings])
+
   const saveStoriaApiToken = useCallback(async (value: string) => {
     const response = await backendFetch('/api/settings', {
       method: 'POST',
@@ -348,6 +366,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       refreshSettings,
       saveVolcApiKey,
       saveYunwuApiKey,
+      saveMinimaxApiKey,
       saveGeminiApiKey,
       saveStoriaApiToken,
       forceApiGenerations,
@@ -362,6 +381,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
       refreshSettings,
       runtimePolicyLoaded,
       saveGeminiApiKey,
+      saveMinimaxApiKey,
       saveStoriaApiToken,
       saveVolcApiKey,
       saveYunwuApiKey,

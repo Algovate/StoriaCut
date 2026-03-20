@@ -11,6 +11,7 @@ import { CharacterSheetImage } from '../components/ui/CharacterSheetImage'
 import { useAppSettings } from '../contexts/AppSettingsContext'
 import { useGeneration } from '../hooks/use-generation'
 import { useRetake } from '../hooks/use-retake'
+import { useTts } from '../hooks/use-tts'
 import { useProjectPromptProfileEditor } from '../hooks/use-project-prompt-profile-editor'
 import type {
   Asset,
@@ -389,6 +390,14 @@ function PromptBar({
   referenceImageUrls,
   onAddReferenceImage,
   onRemoveReferenceImage,
+  ttsVoices,
+  selectedTtsVoiceId,
+  onSelectTtsVoiceId,
+  onRefreshTtsVoices,
+  ttsSettings,
+  onTtsSettingsChange,
+  showTtsAdvanced,
+  onToggleTtsAdvanced,
 }: {
   mode: GenerationMode
   onModeChange: (mode: GenerationMode) => void
@@ -424,6 +433,14 @@ function PromptBar({
   referenceImageUrls: string[]
   onAddReferenceImage: (url: string) => void
   onRemoveReferenceImage: (url: string) => void
+  ttsVoices: Array<{ voiceId: string; voiceName: string | null; voiceType: string }>
+  selectedTtsVoiceId: string
+  onSelectTtsVoiceId: (voiceId: string) => void
+  onRefreshTtsVoices: () => void
+  ttsSettings: TtsSettings
+  onTtsSettingsChange: (next: TtsSettings) => void
+  showTtsAdvanced: boolean
+  onToggleTtsAdvanced: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const endInputRef = useRef<HTMLInputElement>(null)
@@ -432,6 +449,8 @@ function PromptBar({
   const [isPromptDragOver, setIsPromptDragOver] = useState(false)
   const isRetake = mode === 'retake'
   const isTurnaround = mode === 'turnaround'
+  const isAudioTts = mode === 'audio-tts'
+  const isAudioToVideo = mode === 'audio-to-video'
   const isVideoFrameAnchor = false
   const isVideoMultiReference = mode === 'video'
   const LOCAL_MAX_DURATION: Record<string, number> = { '540p': 20, '720p': 10, '1080p': 5 }
@@ -653,6 +672,10 @@ function PromptBar({
               ? "Describe what should happen in the selected section..."
               : mode === 'turnaround'
                 ? 'Character turnaround base spec (editable)...'
+                : mode === 'audio-tts'
+                  ? 'Input text for speech synthesis...'
+                  : mode === 'audio-to-video'
+                    ? 'Audio-to-Video is coming soon...'
               : mode === 'image'
                 ? "A close-up of a woman talking on the phone..."
                 : "The woman sips from a cup of coffee..."
@@ -703,10 +726,12 @@ function PromptBar({
         <SettingsDropdown
           title="MODE"
           value={mode}
-          onChange={(v) => onModeChange(v as 'image' | 'video' | 'retake' | 'turnaround')}
+          onChange={(v) => onModeChange(v as GenerationMode)}
           options={[
             { value: 'image', label: 'Generate Images', icon: <Image className="h-4 w-4" /> },
             { value: 'video', label: 'Generate Videos', icon: <Video className="h-4 w-4" /> },
+            { value: 'audio-tts', label: 'Generate Audio (TTS)', icon: <Music className="h-4 w-4" /> },
+            { value: 'audio-to-video', label: 'Audio to Video', icon: <Film className="h-4 w-4" /> },
             { value: 'turnaround', label: 'Character Turnaround', icon: <Image className="h-4 w-4" /> },
             {
               value: 'retake',
@@ -722,18 +747,126 @@ function PromptBar({
                 ? <Image className="h-3.5 w-3.5" />
                 : mode === 'retake'
                   ? <Scissors className="h-3.5 w-3.5" />
+                  : mode === 'audio-tts'
+                    ? <Music className="h-3.5 w-3.5" />
+                    : mode === 'audio-to-video'
+                      ? <Film className="h-3.5 w-3.5" />
                   : mode === 'turnaround'
                     ? <Image className="h-3.5 w-3.5" />
                     : <Video className="h-3.5 w-3.5" />}
               <span className="text-zinc-300 font-medium">
-                {mode === 'image' ? 'Image' : mode === 'retake' ? 'Retake' : mode === 'turnaround' ? 'Turnaround' : 'Video'}
+                {mode === 'image'
+                  ? 'Image'
+                  : mode === 'retake'
+                    ? 'Retake'
+                    : mode === 'audio-tts'
+                      ? 'Audio TTS'
+                      : mode === 'audio-to-video'
+                        ? 'A2V'
+                        : mode === 'turnaround'
+                          ? 'Turnaround'
+                          : 'Video'}
               </span>
               <ChevronUp className="h-3 w-3 text-zinc-500" />
             </>
           }
         />
 
-        {isRetake ? (
+        {isAudioToVideo ? (
+          <div className="text-[10px] text-zinc-500 pr-2">Audio-to-Video is coming soon.</div>
+        ) : isAudioTts ? (
+          <>
+            <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800/50">
+              <Music className="h-3.5 w-3.5" />
+              <select
+                value={selectedTtsVoiceId}
+                onChange={(e) => onSelectTtsVoiceId(e.target.value)}
+                className="bg-transparent text-zinc-300 text-xs focus:outline-none"
+              >
+                <option value="">Select voice</option>
+                {ttsVoices.map((voice) => (
+                  <option key={voice.voiceId} value={voice.voiceId}>
+                    {voice.voiceName || voice.voiceId}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={onRefreshTtsVoices}
+              className="px-2 py-1 rounded-md text-[11px] border border-zinc-700 hover:border-zinc-500 text-zinc-300"
+            >
+              Refresh Voices
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTtsAdvanced}
+              className="px-2 py-1 rounded-md text-[11px] border border-zinc-700 hover:border-zinc-500 text-zinc-300"
+            >
+              {showTtsAdvanced ? 'Hide Advanced' : 'Advanced'}
+            </button>
+            {showTtsAdvanced && (
+              <>
+                <SettingsDropdown
+                  title="MODEL"
+                  value={ttsSettings.model}
+                  onChange={(v) => onTtsSettingsChange({ ...ttsSettings, model: v })}
+                  options={[
+                    { value: 'speech-2.8-hd', label: 'speech-2.8-hd' },
+                    { value: 'speech-2.8-turbo', label: 'speech-2.8-turbo' },
+                    { value: 'speech-2.6-hd', label: 'speech-2.6-hd' },
+                  ]}
+                  trigger={
+                    <>
+                      <span>{ttsSettings.model}</span>
+                    </>
+                  }
+                />
+                <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800/50 text-zinc-300 text-[11px]">
+                  speed
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0.5"
+                    max="2"
+                    value={ttsSettings.speed}
+                    onChange={(e) => onTtsSettingsChange({ ...ttsSettings, speed: Number(e.target.value) || 1 })}
+                    className="w-14 bg-zinc-900 border border-zinc-700 rounded px-1 py-0.5"
+                  />
+                </div>
+                <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800/50 text-zinc-300 text-[11px]">
+                  vol
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="10"
+                    value={ttsSettings.vol}
+                    onChange={(e) => onTtsSettingsChange({ ...ttsSettings, vol: Number(e.target.value) || 10 })}
+                    className="w-14 bg-zinc-900 border border-zinc-700 rounded px-1 py-0.5"
+                  />
+                </div>
+                <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-zinc-800/50 text-zinc-300 text-[11px]">
+                  pitch
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max="0"
+                    value={ttsSettings.pitch}
+                    onChange={(e) => onTtsSettingsChange({ ...ttsSettings, pitch: Number(e.target.value) || 0 })}
+                    className="w-14 bg-zinc-900 border border-zinc-700 rounded px-1 py-0.5 opacity-60"
+                    disabled
+                    title="MiniMax async API currently does not accept pitch parameter"
+                  />
+                </div>
+                <div className="px-2 text-[10px] text-zinc-500">
+                  Pitch is disabled in MiniMax async mode (provider rejects non-zero pitch).
+                </div>
+              </>
+            )}
+          </>
+        ) : isRetake ? (
           <div className="text-[10px] text-zinc-500 pr-2">Trim in the panel above, then retake</div>
         ) : isTurnaround ? (
           <>
@@ -1029,7 +1162,7 @@ type GenSpaceSettings = {
 }
 
 type GenerationIntent = 'panel' | 'free'
-type GenerationMode = 'image' | 'video' | 'retake' | 'turnaround'
+type GenerationMode = 'image' | 'video' | 'audio-tts' | 'audio-to-video' | 'retake' | 'turnaround'
 type PanelBindingStats = { total: number; placeholders: number; bound: number; duration: number }
 type PanelPromptSource = 'action' | 'shotTimelineAuto'
 type PanelPromptMergePolicy = 'source_only' | 'non_overwrite' | 'force'
@@ -1070,6 +1203,20 @@ const DEFAULT_VIDEO_SETTINGS: GenSpaceSettings = {
   imageResolution: '1080p',
   variations: 1,
   audio: true,
+}
+
+type TtsSettings = {
+  model: string
+  speed: number
+  vol: number
+  pitch: number
+}
+
+const DEFAULT_TTS_SETTINGS: TtsSettings = {
+  model: 'speech-2.8-hd',
+  speed: 1,
+  vol: 10,
+  pitch: 0,
 }
 
 const SOFT_PANEL_SURFACE_CLASS = 'rounded-xl border border-zinc-800/70 bg-zinc-900/75'
@@ -1557,6 +1704,13 @@ function computeEffectivePromptPreview(params: {
     return {
       prompt: prompt.trim(),
       statusLabel: 'Profile n/a in retake',
+    }
+  }
+
+  if (mode === 'audio-tts' || mode === 'audio-to-video') {
+    return {
+      prompt: prompt.trim(),
+      statusLabel: 'Profile n/a in audio',
     }
   }
 
@@ -2049,7 +2203,7 @@ export function GenSpace() {
     return composed
   }, [projectPromptProfile, useProjectProfile])
   const effectiveGenerationIntent: GenerationIntent = (
-    mode === 'image' || mode === 'turnaround' || mode === 'retake'
+    mode === 'image' || mode === 'turnaround' || mode === 'retake' || mode === 'audio-tts' || mode === 'audio-to-video'
   ) ? 'free' : generationIntent
   const prompt = effectiveGenerationIntent === 'panel' ? panelForm.prompt : freeForm.prompt
   const inputImage = effectiveGenerationIntent === 'panel' ? panelForm.inputImage : freeForm.inputImage
@@ -2190,6 +2344,19 @@ export function GenSpace() {
     retakeError,
     retakeResult,
   } = useRetake()
+  const {
+    listVoices,
+    synthesize,
+    resetTts,
+    isTtsGenerating,
+    ttsStatus,
+    ttsError,
+    ttsVoices,
+    ttsResult,
+  } = useTts()
+  const [selectedTtsVoiceId, setSelectedTtsVoiceId] = useState('')
+  const [ttsSettings, setTtsSettings] = useState<TtsSettings>({ ...DEFAULT_TTS_SETTINGS })
+  const [showTtsAdvanced, setShowTtsAdvanced] = useState(false)
 
   const [retakeInput, setRetakeInput] = useState({
     videoUrl: null as string | null,
@@ -2464,7 +2631,8 @@ export function GenSpace() {
       return
     }
     if (genSpaceIntent.type === 'audio-to-video') {
-      notifyGlobal('info', 'Audio reference is disabled in Gen Space video generation.')
+      setMode('audio-to-video')
+      notifyGlobal('info', 'Audio-to-Video mode is coming soon.')
       setGenSpaceIntent(null)
       return
     }
@@ -2517,6 +2685,32 @@ export function GenSpace() {
       setLocalError(retakeError)
     }
   }, [retakeError])
+
+  useEffect(() => {
+    if (ttsError) {
+      setLocalError(ttsError)
+    }
+  }, [ttsError])
+
+  useEffect(() => {
+    if (mode !== 'audio-tts') return
+    void listVoices().catch((error) => {
+      const message = error instanceof Error ? error.message : 'Failed to fetch voices'
+      setLocalError(message)
+    })
+  }, [listVoices, mode])
+
+  useEffect(() => {
+    if (!ttsVoices.length) return
+    if (!selectedTtsVoiceId) {
+      setSelectedTtsVoiceId(ttsVoices[0].voiceId)
+      return
+    }
+    const exists = ttsVoices.some((voice) => voice.voiceId === selectedTtsVoiceId)
+    if (!exists) {
+      setSelectedTtsVoiceId(ttsVoices[0].voiceId)
+    }
+  }, [selectedTtsVoiceId, ttsVoices])
 
   // GenSpace asset browser: show full project assets (including imported media).
   const assets = (currentProject?.assets || []).filter((asset) => Boolean(asset.url || asset.path))
@@ -2694,6 +2888,37 @@ export function GenSpace() {
       resetRetake()
     })()
   }, [retakeResult, isRetaking, currentProjectId, currentProject?.assets, activeRetakeSource, ingestAsset, localizeAssetSource, addTakeToAsset, setPendingRetakeUpdate, resetRetake])
+
+  useEffect(() => {
+    if (!ttsResult || !currentProjectId) return
+
+    ;(async () => {
+      const created = await ingestAsset({
+        projectId: currentProjectId,
+        type: 'audio',
+        path: ttsResult.audioPath,
+        url: ttsResult.audioUrl,
+        prompt: prompt.trim(),
+        resolution: 'audio',
+        origin: 'generated',
+        generationParams: {
+          mode: 'text-to-audio',
+          prompt: prompt.trim(),
+          model: ttsSettings.model,
+          duration: 0,
+          resolution: 'audio',
+          fps: 0,
+          audio: true,
+          cameraMotion: 'none',
+          source: 'genspace',
+        },
+      })
+      if (created) {
+        notifyGlobal('success', 'Audio generated and added to assets.')
+      }
+      resetTts()
+    })()
+  }, [currentProjectId, ingestAsset, notifyGlobal, prompt, resetTts, ttsResult, ttsSettings.model])
   
   // When image generation/editing completes, add all images to project assets
   useEffect(() => {
@@ -2767,6 +2992,37 @@ export function GenSpace() {
   }, [imageUrls, imagePaths, currentProjectId, isGenerating, assets, ingestAsset, lastPrompt, settings.imageResolution, settings.imageModel, settings.aspectRatio, updateStoryPack, selectedPanelControls.cameraMotion])
   
   const handleGenerate = async () => {
+    if (mode === 'audio-to-video') {
+      notifyGlobal('info', 'Audio-to-Video is coming soon.')
+      return
+    }
+
+    if (mode === 'audio-tts') {
+      if (!prompt.trim()) return
+      if (!selectedTtsVoiceId) {
+        notifyGlobal('error', 'Please select a voice first.')
+        return
+      }
+      const selectedVoiceExists = ttsVoices.some((voice) => voice.voiceId === selectedTtsVoiceId)
+      if (!selectedVoiceExists) {
+        setLocalError('Selected voice is not available. Please refresh voice list and select again.')
+        notifyGlobal('error', 'Selected voice is not available. Refresh voices and retry.')
+        return
+      }
+      await synthesize({
+        text: prompt.trim(),
+        voiceId: selectedTtsVoiceId,
+        model: ttsSettings.model,
+        speed: ttsSettings.speed,
+        vol: ttsSettings.vol,
+        pitch: ttsSettings.pitch,
+      }).catch((error) => {
+        const message = error instanceof Error ? error.message : 'Failed to synthesize audio'
+        setLocalError(message)
+      })
+      return
+    }
+
     if (mode === 'turnaround') {
       generationPanelRef.current = null
       generationIntentRef.current = 'free'
@@ -3273,18 +3529,38 @@ export function GenSpace() {
   }, [turnaroundSheetDraft, turnaroundLocks])
 
   const isRetakeMode = mode === 'retake'
+  const isAudioTtsMode = mode === 'audio-tts'
+  const isAudioToVideoMode = mode === 'audio-to-video'
   const hasPrompt = !!prompt.trim()
   const requiresPanelSelection = effectiveGenerationIntent === 'panel'
   const hasPanelSelection = !requiresPanelSelection || !!selectedPanelId
   const canSubmit = isRetakeMode
     ? retakeInput.ready && !!retakeInput.videoPath && !isRetaking
+    : isAudioTtsMode
+      ? hasPrompt && !!selectedTtsVoiceId && !isTtsGenerating
+      : isAudioToVideoMode
+        ? false
     : mode === 'turnaround'
       ? !turnaroundGenerating && !!selectedCharacter && !!(prompt.trim() || selectedCharacter?.description)
       : hasPrompt && hasPanelSelection
-  const promptGenerating = isRetakeMode ? isRetaking : mode === 'turnaround' ? turnaroundGenerating : isGenerating
-  const promptButtonLabel = isRetakeMode ? 'Retake' : mode === 'turnaround' ? 'Generate Sheet' : 'Generate'
+  const promptGenerating = isRetakeMode
+    ? isRetaking
+    : isAudioTtsMode
+      ? isTtsGenerating
+      : mode === 'turnaround'
+        ? turnaroundGenerating
+        : isGenerating
+  const promptButtonLabel = isRetakeMode
+    ? 'Retake'
+    : isAudioTtsMode
+      ? 'Generate Audio'
+      : mode === 'turnaround'
+        ? 'Generate Sheet'
+        : 'Generate'
   const promptButtonIcon = isRetakeMode
     ? <Scissors className="h-3.5 w-3.5" />
+    : isAudioTtsMode
+      ? <Music className={`h-3.5 w-3.5 ${promptGenerating ? 'animate-pulse' : ''}`} />
     : <Sparkles className={`h-3.5 w-3.5 ${promptGenerating ? 'animate-pulse' : ''}`} />
   const previewComputed = useMemo(() => computeEffectivePromptPreview({
     mode,
@@ -3352,6 +3628,19 @@ export function GenSpace() {
     referenceImageUrls,
     onAddReferenceImage: addReferenceImage,
     onRemoveReferenceImage: removeReferenceImage,
+    ttsVoices,
+    selectedTtsVoiceId,
+    onSelectTtsVoiceId: setSelectedTtsVoiceId,
+    onRefreshTtsVoices: () => {
+      void listVoices().catch((error) => {
+        const message = error instanceof Error ? error.message : 'Failed to fetch voices'
+        setLocalError(message)
+      })
+    },
+    ttsSettings,
+    onTtsSettingsChange: setTtsSettings,
+    showTtsAdvanced,
+    onToggleTtsAdvanced: () => setShowTtsAdvanced((v) => !v),
   }), [
     mode,
     setMode,
@@ -3377,6 +3666,11 @@ export function GenSpace() {
     referenceImageUrls,
     addReferenceImage,
     removeReferenceImage,
+    ttsVoices,
+    selectedTtsVoiceId,
+    listVoices,
+    ttsSettings,
+    showTtsAdvanced,
   ])
   const freeApiKeyBubbleProps = useMemo<React.ComponentProps<typeof FreeApiKeyBubble>>(() => ({
     forceApiGenerations,
@@ -3648,7 +3942,7 @@ export function GenSpace() {
           {/* Assets grid — fills remaining space, scrollable */}
           <div className="overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] flex-1">
             <div className={`grid ${gallerySizeClasses[gallerySize]} gap-4`}>
-              {isGenerating && (
+              {(isGenerating || isTtsGenerating) && (
                 <div className="relative rounded-xl overflow-hidden bg-zinc-800 aspect-video">
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
                     <div className="relative w-16 h-16 mb-3">
@@ -3658,7 +3952,7 @@ export function GenSpace() {
                         <Sparkles className="h-6 w-6 text-violet-400" />
                       </div>
                     </div>
-                    <p className="text-sm text-zinc-400">{statusMessage || 'Generating...'}</p>
+                    <p className="text-sm text-zinc-400">{(isTtsGenerating ? ttsStatus : statusMessage) || 'Generating...'}</p>
                     {progress > 0 && (
                       <div className="w-32 h-1 bg-zinc-800 rounded-full mt-2 overflow-hidden">
                         <div className="h-full bg-violet-500 transition-all" style={{ width: `${progress}%` }} />
@@ -3702,6 +3996,23 @@ export function GenSpace() {
             processingStatus={retakeStatus}
             onChange={(data) => setRetakeInput(data)}
           />
+        </div>
+      )}
+
+      {mode === 'audio-to-video' && (
+        <div
+          className="absolute inset-x-0 top-0 px-4 pt-4 pb-4 flex flex-col overflow-hidden"
+          style={{ bottom: `${contentBottomInset}px` }}
+        >
+          <div className="mx-auto w-full max-w-[1200px] h-full rounded-xl border border-zinc-800 bg-zinc-900/60 p-6 flex items-center justify-center">
+            <div className="text-center space-y-3">
+              <Film className="h-8 w-8 text-zinc-500 mx-auto" />
+              <div className="text-sm text-zinc-300 font-medium">Audio-to-Video Coming Soon</div>
+              <div className="text-xs text-zinc-500 max-w-md">
+                This mode is reserved for audio-driven video generation and is intentionally separated from TTS.
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Download, Film, Folder, Info, KeyRound, Link2, Settings, Sliders, Sparkles, X, Zap } from 'lucide-react'
+import { AlertCircle, Check, Download, Film, Folder, Info, KeyRound, Link2, Settings, Sliders, Sparkles, Volume2, X, Zap } from 'lucide-react'
 import React, { useEffect, useRef, useState } from 'react'
 import { Button } from './ui/button'
 import { useAppSettings, type AppSettings } from '../contexts/AppSettingsContext'
@@ -27,6 +27,7 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
     settings,
     updateSettings,
     saveVolcApiKey,
+    saveMinimaxApiKey,
     saveGeminiApiKey,
     saveStoriaApiToken,
     forceApiGenerations,
@@ -38,6 +39,7 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
   const volcApiKeyInputRef = useRef<HTMLInputElement>(null)
   const [focusVolcApiKeyInputOnTabChange, setFocusVolcApiKeyInputOnTabChange] = useState(false)
   const [geminiApiKeyInput, setGeminiApiKeyInput] = useState('')
+  const [minimaxApiKeyInput, setMinimaxApiKeyInput] = useState('')
   const geminiApiKeyInputRef = useRef<HTMLInputElement>(null)
   const [textEncoderStatus, setTextEncoderStatus] = useState<TextEncoderStatus | null>(null)
   const [isDownloading, setIsDownloading] = useState(false)
@@ -1004,6 +1006,70 @@ export function SettingsModal({ isOpen, onClose, initialTab }: SettingsModalProp
                         </>
                       )}
                     </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Gemini API Key Section */}
+              <div className="space-y-4 pt-4 border-t border-zinc-800">
+                <div className="flex items-center gap-2">
+                  <Volume2 className="h-4 w-4 text-cyan-400" />
+                  <h3 className="text-sm font-semibold text-white">MiniMax TTS API</h3>
+                </div>
+
+                <p className="text-xs text-zinc-500 leading-relaxed">
+                  Your MiniMax API key is used for text-to-speech generation in Gen Space.
+                </p>
+
+                <div className="bg-zinc-800/50 rounded-lg p-4 space-y-3">
+                  <div className="flex gap-2">
+                    <ApiKeyInput
+                      value={minimaxApiKeyInput}
+                      onChange={(e) => setMinimaxApiKeyInput(e.target.value)}
+                      placeholder={settings.hasMinimaxApiKey ? 'Enter new key to replace...' : 'Enter your MiniMax API key...'}
+                      stopPropagation
+                      className="flex-1"
+                    />
+                    <button
+                      onClick={() => {
+                        const trimmed = minimaxApiKeyInput.trim()
+                        if (!trimmed) return
+                        void saveMinimaxApiKey(trimmed)
+                        setMinimaxApiKeyInput('')
+                      }}
+                      disabled={!minimaxApiKeyInput.trim()}
+                      className="px-3 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-500 disabled:bg-zinc-700 disabled:text-zinc-500 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                    >
+                      Save Key
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className={`text-xs px-2 py-1 rounded inline-flex items-center gap-1.5 ${
+                      settings.hasMinimaxApiKey
+                        ? 'bg-green-500/10 text-green-400'
+                        : 'bg-amber-500/10 text-amber-400'
+                    }`}>
+                      {settings.hasMinimaxApiKey ? (
+                        <>
+                          <Check className="h-3 w-3" />
+                          Key configured
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="h-3 w-3" />
+                          API key required
+                        </>
+                      )}
+                    </div>
+                    <a
+                      href="https://platform.minimaxi.com/user-center/basic-information/interface-key"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-blue-400 hover:text-blue-300 transition-colors underline underline-offset-2"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Get MiniMax API key →
+                    </a>
                   </div>
                 </div>
               </div>

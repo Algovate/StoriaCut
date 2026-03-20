@@ -24,6 +24,13 @@ from state.app_state_types import AppState
 
 _TTS_DONE_STATUSES = {"success", "succeeded", "completed", "complete", "done", "finished"}
 _TTS_FAILED_STATUSES = {"failed", "error", "cancelled", "canceled", "timeout"}
+_TTS_AUDIO_SETTING: dict[str, Any] = {
+    "audio_sample_rate": 32000,
+    "bitrate": 128000,
+    "format": "mp3",
+    # MiniMax async t2a docs use stereo (2); mono may be rejected as invalid params.
+    "channel": 2,
+}
 
 
 class MiniMaxTTSHandler(StateHandlerBase):
@@ -81,27 +88,8 @@ class MiniMaxTTSHandler(StateHandlerBase):
 
     def synthesize(self, req: SynthesizeTtsRequest) -> SynthesizeTtsResponse:
         api_key = self._get_api_key()
-        text = req.text.strip()
-        if len(text) > 100_000:
-            raise HTTPError(400, "TTS text is too long (max 100000 characters)")
-
-        create_payload: dict[str, Any] = {
-            "model": req.model,
-            "text": text,
-            "language_boost": req.languageBoost,
-            "voice_setting": {
-                "voice_id": req.voiceId,
-                "speed": req.speed,
-                "vol": req.vol,
-                "pitch": req.pitch,
-            },
-            "audio_setting": {
-                "audio_sample_rate": 32000,
-                "bitrate": 128000,
-                "format": "mp3",
-                "channel": 1,
-            },
-        }
+        text, voice_id = self._validate_synthesize_inputs(req)
+        create_payload = self._build_create_payload(req=req, text=text, voice_id=voice_id)
 
         try:
             created = self._client.create_async_task(api_key=api_key, payload=create_payload)
@@ -113,7 +101,8 @@ class MiniMaxTTSHandler(StateHandlerBase):
         except HTTPError:
             raise
         except Exception as exc:
-            raise HTTPError(502, str(exc)) from exc
+            detail = self._format_upstream_error(exc=exc, req=req, voice_id=voice_id, text_length=len(text))
+            raise HTTPError(502, detail) from exc
 
         if not audio_bytes:
             raise HTTPError(502, "MiniMax returned empty audio content")
@@ -127,6 +116,48 @@ class MiniMaxTTSHandler(StateHandlerBase):
             taskId=task_id,
             fileId=file_id,
             durationMs=duration_ms,
+        )
+
+    @staticmethod
+    def _validate_synthesize_inputs(req: SynthesizeTtsRequest) -> tuple[str, str]:
+        text = req.text.strip()
+        voice_id = req.voiceId.strip()
+        if not voice_id:
+            raise HTTPError(400, "voiceId is required")
+        if len(text) > 100_000:
+            raise HTTPError(400, "TTS text is too long (max 100000 characters)")
+        if abs(req.pitch) > 1e-9:
+            raise HTTPError(400, "PITCH_NOT_SUPPORTED_IN_MINIMAX_ASYNC: set pitch to 0")
+        return text, voice_id
+
+    @staticmethod
+    def _build_create_payload(*, req: SynthesizeTtsRequest, text: str, voice_id: str) -> dict[str, Any]:
+        return {
+            "model": req.model,
+            "text": text,
+            "language_boost": req.languageBoost,
+            "voice_setting": {
+                "voice_id": voice_id,
+                "speed": req.speed,
+                "vol": req.vol,
+            },
+            "audio_setting": dict(_TTS_AUDIO_SETTING),
+        }
+
+    @staticmethod
+    def _format_upstream_error(
+        *,
+        exc: Exception,
+        req: SynthesizeTtsRequest,
+        voice_id: str,
+        text_length: int,
+    ) -> str:
+        detail = str(exc)
+        if "invalid params" not in detail.lower():
+            return detail
+        return (
+            f"{detail} "
+            f"(model={req.model}, voiceId={voice_id}, speed={req.speed}, vol={req.vol}, pitch={req.pitch}, textLength={text_length})"
         )
 
     def _poll_until_ready(self, *, api_key: str, task_id: str) -> tuple[dict[str, Any], str]:

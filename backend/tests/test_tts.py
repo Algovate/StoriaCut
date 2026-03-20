@@ -110,6 +110,16 @@ class TestTtsSynthesize:
         assert r.status_code == 400
         assert "too long" in r.json()["error"]
 
+    def test_synthesize_rejects_non_zero_pitch(self, client, test_state) -> None:
+        test_state.state.app_settings.minimax_api_key = "minimax-key"
+
+        r = client.post(
+            "/api/tts/synthesize",
+            json={"text": "hello", "voiceId": "male-qn-qingse", "pitch": 1},
+        )
+        assert r.status_code == 400
+        assert "PITCH_NOT_SUPPORTED_IN_MINIMAX_ASYNC" in r.json()["error"]
+
     def test_synthesize_query_timeout(self, client, test_state, fake_services) -> None:
         test_state.state.app_settings.minimax_api_key = "minimax-key"
         test_state.minimax_tts._max_poll_seconds = 1

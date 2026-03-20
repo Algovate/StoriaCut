@@ -34,7 +34,7 @@ export interface PromptProfile {
 
 // Parameters needed to regenerate a panel
 export interface GenerationParams {
-  mode: 'text-to-video' | 'image-to-video' | 'audio-to-video' | 'text-to-image' | 'retake'
+  mode: 'text-to-video' | 'image-to-video' | 'audio-to-video' | 'text-to-audio' | 'text-to-image' | 'retake'
   prompt: string
   negativePrompt?: string
   effectivePrompt?: string
