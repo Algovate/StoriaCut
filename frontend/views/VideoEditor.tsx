@@ -3161,13 +3161,18 @@ export function VideoEditor() {
                       <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 text-[8px] font-bold text-blue-400 whitespace-nowrap pointer-events-none">OUT</div>
                     </div>
                   )}
-                  {/* Playhead (ruler) — position updated by rAF engine during playback */}
-                  <div 
+                  {/* Playhead (ruler) — draggable handle */}
+                  <div
                     ref={playheadRulerRef}
-                    className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-20 pointer-events-none"
-                    style={{ left: `${currentTime * pixelsPerSecond}px` }}
+                    className="absolute top-0 bottom-0 z-20 cursor-ew-resize"
+                    style={{ left: `${currentTime * pixelsPerSecond}px`, width: 16, transform: 'translateX(-50%)' }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation()
+                      handleRulerMouseDown(e)
+                    }}
                   >
-                    <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[8px] border-l-transparent border-r-transparent border-t-red-500" />
+                    <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-red-500 pointer-events-none" />
+                    <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-r-[6px] border-t-[8px] border-l-transparent border-r-transparent border-t-red-500 pointer-events-none" />
                   </div>
                 </div>
               </div>
@@ -3452,9 +3457,19 @@ export function VideoEditor() {
                 {/* Full-height playhead line — spans spacer + tracks, positioned on the wrapper */}
                 <div
                   ref={playheadOverlayRef}
-                  className="absolute top-0 bottom-0 w-0.5 bg-red-500 z-30 pointer-events-none"
-                  style={{ left: `${currentTime * pixelsPerSecond - (trackContainerRef.current?.scrollLeft || 0)}px` }}
-                />
+                  className="absolute top-0 bottom-0 z-30 cursor-ew-resize"
+                  style={{
+                    left: `${currentTime * pixelsPerSecond - (trackContainerRef.current?.scrollLeft || 0)}px`,
+                    width: 16,
+                    transform: 'translateX(-50%)',
+                  }}
+                  onMouseDown={(e) => {
+                    e.stopPropagation()
+                    handleRulerMouseDown(e)
+                  }}
+                >
+                  <div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-0.5 bg-red-500 pointer-events-none" />
+                </div>
                 {/* Spacer matching the add-track button bar height */}
                 <div className="flex-shrink-0 h-7 border-b border-zinc-700/50" />
                 <div 
