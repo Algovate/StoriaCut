@@ -34,13 +34,16 @@ def _format_diagnostics(payload: dict[str, Any], limit: int = 15) -> str:
 
 def test_pyright_has_no_errors_or_warnings() -> None:
     backend_root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        ["pyright", "--outputjson"],
-        cwd=backend_root,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["pyright", "--outputjson"],
+            cwd=backend_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        pytest.skip("pyright is not available on PATH; skipping type-check gate")
 
     output = result.stdout.strip() or result.stderr.strip()
     assert output, "pyright produced no output"

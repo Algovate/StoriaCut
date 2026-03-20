@@ -14,6 +14,7 @@ from handlers.settings_handler import SettingsHandler
 from handlers.subtitle_transcription_handler import SubtitleTranscriptionHandler
 from handlers.text_handler import TextHandler
 from handlers.video_generation_handler import VideoGenerationHandler
+from handlers.minimax_tts_handler import MiniMaxTTSHandler
 
 __all__ = [
     "SettingsHandler",
@@ -30,4 +31,5 @@ __all__ = [
     "RetakeHandler",
     "RuntimePolicyHandler",
     "IcLoraHandler",
+    "MiniMaxTTSHandler",
 ]

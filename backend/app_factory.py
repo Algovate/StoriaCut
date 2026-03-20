@@ -25,6 +25,7 @@ from _routes.runtime_policy import router as runtime_policy_router
 from _routes.settings import router as settings_router
 from _routes.subtitles import router as subtitles_router
 from _routes.storia import router as storia_router
+from _routes.tts import router as tts_router
 from logging_policy import log_http_error, log_unhandled_exception
 from state import init_state_service
 
@@ -116,5 +117,6 @@ def create_app(
     app.include_router(runtime_policy_router)
     app.include_router(subtitles_router)
     app.include_router(storia_router)
+    app.include_router(tts_router)
 
     return app

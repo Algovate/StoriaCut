@@ -250,6 +250,30 @@ class TranscribeSubtitlesResponse(BaseModel):
     segments: list[SubtitleSegment]
 
 
+TtsVoiceType = Literal["system", "voice_cloning", "voice_generation", "all"]
+
+
+class TtsVoiceItem(BaseModel):
+    voiceId: str
+    voiceType: Literal["system", "voice_cloning", "voice_generation"]
+    voiceName: str | None = None
+    description: list[str] = Field(default_factory=list)
+    createdTime: str | None = None
+
+
+class GetTtsVoicesResponse(BaseModel):
+    status: str = "success"
+    voices: list[TtsVoiceItem]
+
+
+class SynthesizeTtsResponse(BaseModel):
+    status: str = "success"
+    audioPath: str
+    taskId: str
+    fileId: str | None = None
+    durationMs: int | None = None
+
+
 # ============================================================
 # Request Models
 # ============================================================
@@ -309,6 +333,20 @@ class RetakeRequest(BaseModel):
 class TranscribeSubtitlesRequest(BaseModel):
     audio_path: str = Field(alias="audioPath")
     language: str | None = None
+
+
+class GetTtsVoicesRequest(BaseModel):
+    voiceType: TtsVoiceType = "all"
+
+
+class SynthesizeTtsRequest(BaseModel):
+    text: NonEmptyPrompt
+    voiceId: str
+    model: str = "speech-2.8-hd"
+    speed: float = 1.0
+    vol: float = 1.0
+    pitch: float = 0.0
+    languageBoost: str = "auto"
 
 
 class IcLoraDownloadRequest(BaseModel):

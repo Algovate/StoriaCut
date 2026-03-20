@@ -21,6 +21,7 @@ from handlers import (
     SubtitleTranscriptionHandler,
     TextHandler,
     VideoGenerationHandler,
+    MiniMaxTTSHandler,
 )
 from runtime_config.runtime_config import RuntimeConfig
 from services.interfaces import (
@@ -221,6 +222,12 @@ class AppHandler:
         self.subtitle_transcription = SubtitleTranscriptionHandler(
             state=self.state,
             lock=self._lock,
+        )
+        self.minimax_tts = MiniMaxTTSHandler(
+            state=self.state,
+            lock=self._lock,
+            http=http,
+            outputs_dir=config.outputs_dir,
         )
 
         self.downloads.cleanup_downloading_dir()

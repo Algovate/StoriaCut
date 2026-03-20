@@ -64,6 +64,7 @@ class AppSettings(SettingsBaseModel):
     load_on_startup: bool = False
     volc_api_key: str = ""
     yunwu_api_key: str = ""
+    minimax_api_key: str = ""
     user_prefers_api_video_generations: bool = False
     use_local_text_encoder: bool = False
     fast_model: FastModelSettings = Field(default_factory=FastModelSettings)
@@ -137,6 +138,7 @@ class SettingsResponse(SettingsBaseModel):
     load_on_startup: bool = False
     has_volc_api_key: bool = False
     has_yunwu_api_key: bool = False
+    has_minimax_api_key: bool = False
     user_prefers_api_video_generations: bool = False
     use_local_text_encoder: bool = False
     fast_model: FastModelSettings = Field(default_factory=FastModelSettings)
@@ -155,10 +157,12 @@ def to_settings_response(settings: AppSettings) -> SettingsResponse:
     data = settings.model_dump(by_alias=False)
     volc_key = data.pop("volc_api_key", "")
     yunwu_key = data.pop("yunwu_api_key", "")
+    minimax_key = data.pop("minimax_api_key", "")
     gemini_key = data.pop("gemini_api_key", "")
     storia_token = data.pop("storia_api_token", "")
     data["has_volc_api_key"] = bool(volc_key)
     data["has_yunwu_api_key"] = bool(yunwu_key)
+    data["has_minimax_api_key"] = bool(minimax_key)
     data["has_gemini_api_key"] = bool(gemini_key)
     data["has_storia_api_token"] = bool(storia_token)
     return SettingsResponse.model_validate(data)

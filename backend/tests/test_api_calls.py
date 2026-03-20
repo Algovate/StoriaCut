@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from services.interfaces import HttpTimeoutError
 from services.video_provider_client.video_provider_client import VideoProviderClientError, VideoProviderRetakeResult
 from tests.fakes import FakeResponse
@@ -85,12 +87,28 @@ class TestRetake:
         import numpy as np
         import imageio.v2 as imageio
 
+        try:
+            import imageio_ffmpeg  # noqa: F401
+        except Exception as exc:
+            pytest.skip(f"imageio_ffmpeg is unavailable in test environment: {exc}")
+
         video_file = test_state.config.outputs_dir / f"retake_valid_{uuid.uuid4().hex[:6]}.mp4"
-        writer = imageio.get_writer(str(video_file), fps=fps, codec="libx264", macro_block_size=None)
-        frame = np.zeros((height, width, 3), dtype=np.uint8)
-        for _ in range(frames):
-            writer.append_data(frame)
-        writer.close()
+        writer = imageio.get_writer(
+            str(video_file),
+            format="FFMPEG",
+            fps=fps,
+            codec="libx264",
+            macro_block_size=None,
+        )
+        try:
+            frame = np.zeros((height, width, 3), dtype=np.uint8)
+            for _ in range(frames):
+                writer.append_data(frame)
+        finally:
+            writer.close()
+
+        if not video_file.exists() or video_file.stat().st_size == 0:
+            raise AssertionError("Failed to create a valid mp4 test input for retake tests")
         return str(video_file)
 
     def _force_api(self, test_state) -> None:

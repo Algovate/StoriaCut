@@ -19,6 +19,7 @@ class TestGetSettings:
         assert data["loadOnStartup"] is False
         assert data["hasVolcApiKey"] is False
         assert data["hasYunwuApiKey"] is False
+        assert data["hasMinimaxApiKey"] is False
         assert data["userPrefersApiVideoGenerations"] is False
         assert data["useLocalTextEncoder"] is False
         assert data["fastModel"] == {"useUpscaler": True}
@@ -52,6 +53,12 @@ class TestGetSettings:
         r = client.get("/api/settings")
         data = r.json()
         assert data["hasYunwuApiKey"] is True
+
+    def test_has_minimax_api_key_true_when_set(self, client, test_state):
+        test_state.state.app_settings.minimax_api_key = "test-minimax-123"
+        r = client.get("/api/settings")
+        data = r.json()
+        assert data["hasMinimaxApiKey"] is True
 
 
 class TestPostSettings:
@@ -115,12 +122,14 @@ class TestPostSettings:
             json={
                 "volcApiKey": "volc-key-abc",
                 "yunwuApiKey": "yunwu-key-123",
+                "minimaxApiKey": "minimax-key-000",
                 "geminiApiKey": "gemini-key-xyz",
             },
         )
         assert r.status_code == 200
         assert test_state.state.app_settings.volc_api_key == "volc-key-abc"
         assert test_state.state.app_settings.yunwu_api_key == "yunwu-key-123"
+        assert test_state.state.app_settings.minimax_api_key == "minimax-key-000"
         assert test_state.state.app_settings.gemini_api_key == "gemini-key-xyz"
 
     def test_update_user_prefers_api_video_generations(self, client, test_state):
@@ -143,6 +152,12 @@ class TestPostSettings:
         r = client.post("/api/settings", json={"volcApiKey": ""})
         assert r.status_code == 200
         assert test_state.state.app_settings.volc_api_key == "real-key"
+
+    def test_empty_string_does_not_erase_minimax_key(self, client, test_state):
+        test_state.state.app_settings.minimax_api_key = "real-minimax-key"
+        r = client.post("/api/settings", json={"minimaxApiKey": ""})
+        assert r.status_code == 200
+        assert test_state.state.app_settings.minimax_api_key == "real-minimax-key"
 
     def test_omitted_key_does_not_erase_key(self, client, test_state):
         test_state.state.app_settings.volc_api_key = "real-key"
