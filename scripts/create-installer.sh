@@ -13,6 +13,7 @@
 #   --platform mac|win   Target platform (auto-detected if omitted)
 #   --publish <mode>     Publish mode for electron-builder (always|never|onTag)
 #   --unpack             Build unpacked app only (faster, no installer/dmg)
+#   --channel <name>     Build channel: release|test (default: release)
 
 set -euo pipefail
 
@@ -22,6 +23,7 @@ set -euo pipefail
 UNPACK=false
 PLATFORM=""
 PUBLISH=""
+CHANNEL="release"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -34,14 +36,23 @@ while [[ $# -gt 0 ]]; do
       PLATFORM="$2"
       shift
       ;;
+    --channel)
+      CHANNEL="$2"
+      shift
+      ;;
     *)
       echo "Unknown option: $1"
-      echo "Usage: $0 [--platform mac|win] [--publish always|never|onTag] [--unpack]"
+      echo "Usage: $0 [--platform mac|win] [--publish always|never|onTag] [--unpack] [--channel release|test]"
       exit 1
       ;;
   esac
   shift
 done
+
+if [[ "$CHANNEL" != "release" && "$CHANNEL" != "test" ]]; then
+  echo "ERROR: Invalid --channel '$CHANNEL'. Expected: release|test"
+  exit 1
+fi
 
 # Auto-detect platform if not specified
 if [ -z "$PLATFORM" ]; then
@@ -84,14 +95,16 @@ esac
 
 if [ "$UNPACK" = true ]; then
   echo "Packaging unpacked app (fast mode)..."
-  pnpm exec electron-builder $BUILDER_ARGS --dir
+  echo "Build channel: $CHANNEL"
+  LTX_BUILD_CHANNEL="$CHANNEL" pnpm exec electron-builder --config electron-builder.config.cjs $BUILDER_ARGS --dir
 else
   PUBLISH_ARGS=""
   if [ -n "$PUBLISH" ]; then
     PUBLISH_ARGS="--publish $PUBLISH"
   fi
   echo "Packaging installer..."
-  pnpm exec electron-builder $BUILDER_ARGS $PUBLISH_ARGS
+  echo "Build channel: $CHANNEL"
+  LTX_BUILD_CHANNEL="$CHANNEL" pnpm exec electron-builder --config electron-builder.config.cjs $BUILDER_ARGS $PUBLISH_ARGS
 fi
 echo ""
 
@@ -107,7 +120,7 @@ if [ "$UNPACK" = true ]; then
     mac)
       echo ""
       echo "Unpacked app ready!"
-      echo "Run: open \"$RELEASE_DIR/mac-arm64/LTX Desktop.app\""
+      echo "Run: open \"$RELEASE_DIR/mac-arm64/StoriaCut.app\""
       ;;
     win)
       echo ""

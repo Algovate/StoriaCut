@@ -18,6 +18,7 @@
     "typecheck:py": "cd backend && uv run pyright",
     "backend:test": "cd backend && uv sync --frozen --extra test --extra dev && uv run pytest -v --tb=short",
     "build:mac": "bash scripts/local-build.sh --platform mac",
+    "build:mac:test": "bash scripts/local-build.sh --platform mac --channel test",
     "build:win": "powershell -ExecutionPolicy Bypass -File scripts/local-build.ps1",
     "build:mac:skip-python": "bash scripts/local-build.sh --platform mac --skip-python",
     "build:win:skip-python": "powershell -ExecutionPolicy Bypass -File scripts/local-build.ps1 -SkipPython",

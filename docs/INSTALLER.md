@@ -43,6 +43,11 @@ Before building, ensure you have:
 pnpm build:mac
 ```
 
+### macOS (Internal test package)
+```bash
+pnpm build:mac:test
+```
+
 ### Windows
 ```powershell
 pnpm build:win
@@ -60,8 +65,11 @@ This will:
 ### macOS
 
 ```bash
-# Full build
+# Full release build (hardened runtime + notarization)
 pnpm build:mac
+
+# Internal test build (ad-hoc friendly, no hardened runtime/notarization)
+pnpm build:mac:test
 
 # Skip Python setup (if already prepared)
 pnpm build:mac:skip-python
@@ -99,6 +107,21 @@ The `local-build.sh` script accepts:
 - `--skip-python` — Use existing `python-embed/` directory
 - `--clean` — Remove build artifacts before starting
 - `--unpack` — Build unpacked app only (faster, no installer/DMG)
+- `--channel release|test` — Build channel for packaging behavior (default: `release`)
+
+## macOS Build Channels
+
+### `release` channel
+- `hardenedRuntime: true`
+- `notarize: true`
+- Intended for formal/public distribution (requires proper signing/notarization credentials)
+
+### `test` channel
+- `hardenedRuntime: false`
+- `notarize: false`
+- Intended for internal testing with ad-hoc signing
+- **Do not use for public distribution**
+- Gatekeeper prompts may still appear on target machines
 
 ## Build Output
 
@@ -134,6 +157,9 @@ On unsigned builds, macOS Gatekeeper may block the app. Right-click the app and 
 xattr -dr com.apple.quarantine /Applications/LTX\ Desktop.app
 ```
 
+### macOS: app crashes immediately on launch for ad-hoc builds
+Use the `test` build channel (`pnpm build:mac:test`). It disables hardened runtime/notarization to avoid dyld launch failures when no Developer ID signing identity is available.
+
 ### Installer is too large
 Expected sizes:
 - **Windows**: ~10GB (PyTorch CUDA ~2.5GB + ML libraries ~5GB + Python ~200MB + Electron ~100MB)
@@ -155,11 +181,14 @@ pnpm install
 # 3. Build frontend
 pnpm build:frontend
 
-# 4. Build DMG
-npx electron-builder --mac
+# 4. Build DMG (release channel)
+LTX_BUILD_CHANNEL=release npx electron-builder --config electron-builder.config.cjs --mac
+
+# Build DMG (test channel)
+LTX_BUILD_CHANNEL=test npx electron-builder --config electron-builder.config.cjs --mac
 
 # Or build unpacked app (faster, for testing)
-npx electron-builder --mac --dir
+LTX_BUILD_CHANNEL=test npx electron-builder --config electron-builder.config.cjs --mac --dir
 ```
 
 ### Windows

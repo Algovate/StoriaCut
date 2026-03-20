@@ -13,6 +13,7 @@
 #   --clean              Remove build artifacts before starting
 #   --unpack             Build unpacked app only (faster, no installer/dmg)
 #   --publish <mode>     Publish mode for electron-builder (always|never|onTag)
+#   --channel <name>     Build channel: release|test (default: release)
 
 set -euo pipefail
 
@@ -57,9 +58,13 @@ while [[ $# -gt 0 ]]; do
       PKG_ARGS+=("$1" "$2")
       shift
       ;;
+    --channel)
+      PKG_ARGS+=("$1" "$2")
+      shift
+      ;;
     *)
       echo "Unknown option: $1"
-      echo "Usage: $0 [--platform mac|win] [--skip-python] [--clean] [--unpack] [--publish always|never|onTag]"
+      echo "Usage: $0 [--platform mac|win] [--skip-python] [--clean] [--unpack] [--publish always|never|onTag] [--channel release|test]"
       exit 1
       ;;
   esac
