@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import {
   Trash2, Download, Image, Video, X,
   Heart, Film, Volume2, VolumeX, Sparkles,
-  Clock, Monitor, ChevronUp, Scissors, Music,
+  Clock, Monitor, ChevronUp, Scissors, Music, Upload, FolderPlus, Folder, Pencil,
   ChevronLeft, ChevronRight, Copy, Check
 } from 'lucide-react'
 import { useProjects } from '../contexts/ProjectContext'
@@ -62,6 +62,7 @@ function AssetCard({
   onToggleFavorite,
   onUseAsReference,
   onUseAsStartFrame,
+  onContextMenu,
 }: {
   asset: Asset
   referenceName?: string
@@ -73,6 +74,7 @@ function AssetCard({
   onToggleFavorite?: () => void
   onUseAsReference?: (asset: Asset) => void
   onUseAsStartFrame?: (asset: Asset) => void
+  onContextMenu?: (e: React.MouseEvent, asset: Asset) => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isHovered, setIsHovered] = useState(false)
@@ -118,6 +120,7 @@ function AssetCard({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onClick={onPlay}
+      onContextMenu={(e) => onContextMenu?.(e, asset)}
       draggable={asset.type === 'image'}
       onDragStart={(e) => asset.type === 'image' && onDragStart(e, asset)}
     >
@@ -2116,6 +2119,8 @@ export function GenSpace() {
   const [copiedPrompt, setCopiedPrompt] = useState(false)
   const [showFavorites, setShowFavorites] = useState(false)
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all')
+  const [selectedBin, setSelectedBin] = useState<string | null>(null)
+  const [createdBins, setCreatedBins] = useState<string[]>([])
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null)
   const [selectedFormId, setSelectedFormId] = useState<string | null>(null)
   const [showTurnaroundHistory, setShowTurnaroundHistory] = useState(false)
@@ -2131,6 +2136,10 @@ export function GenSpace() {
   const [gallerySize, setGallerySize] = useState<GallerySize>('medium')
   const [showSizeMenu, setShowSizeMenu] = useState(false)
   const sizeMenuRef = useRef<HTMLDivElement>(null)
+  const [binContextMenu, setBinContextMenu] = useState<{ bin: string; x: number; y: number } | null>(null)
+  const binContextMenuRef = useRef<HTMLDivElement>(null)
+  const [assetBinMenu, setAssetBinMenu] = useState<{ assetId: string; x: number; y: number } | null>(null)
+  const assetBinMenuRef = useRef<HTMLDivElement>(null)
   const promptPanelRef = useRef<HTMLDivElement>(null)
   const [contentBottomInset, setContentBottomInset] = useState(140)
   const persistedVideoKeyRef = useRef<string | null>(null)
@@ -2714,6 +2723,25 @@ export function GenSpace() {
 
   // GenSpace asset browser: show full project assets (including imported media).
   const assets = (currentProject?.assets || []).filter((asset) => Boolean(asset.url || asset.path))
+  const bins = useMemo(() => {
+    const set = new Set<string>()
+    for (const asset of assets) {
+      if (asset.bin?.trim()) set.add(asset.bin.trim())
+    }
+    for (const name of createdBins) {
+      if (name.trim()) set.add(name.trim())
+    }
+    return [...set].sort((a, b) => a.localeCompare(b))
+  }, [assets, createdBins])
+  const binAssetCount = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const asset of assets) {
+      const bin = asset.bin?.trim()
+      if (!bin) continue
+      counts.set(bin, (counts.get(bin) || 0) + 1)
+    }
+    return counts
+  }, [assets])
   const referenceAssetNameById = useMemo(() => {
     const map = new Map<string, string>()
     const library = currentProject?.storyPack?.resourceLibrary
@@ -3221,6 +3249,132 @@ export function GenSpace() {
     addReferenceImage(asset.url)
     notifyGlobal('success', 'Added to video multi references.')
   }, [addReferenceImage, notifyGlobal])
+
+  const applyAssetBin = useCallback((assetId: string, nextBin: string | null) => {
+    if (!currentProjectId) return false
+    const value = nextBin?.trim() || undefined
+    updateAssetMeta(currentProjectId, assetId, { bin: value })
+    setSelectedAsset((prev) => prev && prev.id === assetId ? { ...prev, bin: value } : prev)
+    return true
+  }, [currentProjectId, updateAssetMeta])
+
+  const handleCreateBin = useCallback(() => {
+    const raw = window.prompt('New bin name:')
+    const next = raw?.trim()
+    if (!next) return
+    if (bins.includes(next)) {
+      notifyGlobal('info', `Bin "${next}" already exists.`)
+      setSelectedBin(next)
+      return
+    }
+    setCreatedBins((prev) => [...prev, next])
+    setSelectedBin(next)
+    notifyGlobal('success', `Created bin "${next}".`)
+  }, [bins, notifyGlobal])
+
+  const handleRenameBin = useCallback((oldName: string) => {
+    const raw = window.prompt('Rename bin:', oldName)
+    const next = raw?.trim()
+    if (!next || next === oldName) return
+    if (bins.includes(next)) {
+      notifyGlobal('error', `Bin "${next}" already exists.`)
+      return
+    }
+    if (currentProjectId) {
+      for (const asset of assets.filter((a) => (a.bin || '').trim() === oldName)) {
+        updateAssetMeta(currentProjectId, asset.id, { bin: next })
+      }
+    }
+    setCreatedBins((prev) => prev.map((name) => name === oldName ? next : name))
+    if (selectedBin === oldName) setSelectedBin(next)
+    notifyGlobal('success', `Renamed bin to "${next}".`)
+  }, [assets, bins, currentProjectId, notifyGlobal, selectedBin, updateAssetMeta])
+
+  const handleDeleteBin = useCallback((name: string) => {
+    if (currentProjectId) {
+      for (const asset of assets.filter((a) => (a.bin || '').trim() === name)) {
+        updateAssetMeta(currentProjectId, asset.id, { bin: undefined })
+      }
+    }
+    setCreatedBins((prev) => prev.filter((binName) => binName !== name))
+    if (selectedBin === name) setSelectedBin(null)
+    notifyGlobal('success', `Deleted bin "${name}".`)
+  }, [assets, currentProjectId, notifyGlobal, selectedBin, updateAssetMeta])
+
+  const handleImportMedia = useCallback(async () => {
+    if (!currentProjectId) {
+      notifyGlobal('error', 'No active project for import.')
+      return
+    }
+
+    const filePaths = await window.electronAPI.showOpenFileDialog({
+      title: 'Import Media',
+      filters: [
+        { name: 'Media', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm', 'mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg'] },
+        { name: 'All Files', extensions: ['*'] },
+      ],
+      properties: ['openFile', 'multiSelections'],
+    })
+    if (!filePaths || filePaths.length === 0) return
+
+    const toFileUrl = (filePath: string): string => {
+      const normalized = filePath.replace(/\\/g, '/')
+      return normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`
+    }
+    const inferType = (filePath: string): Asset['type'] | null => {
+      const ext = (filePath.split('.').pop() || '').toLowerCase()
+      if (['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif'].includes(ext)) return 'image'
+      if (['mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm'].includes(ext)) return 'video'
+      if (['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg'].includes(ext)) return 'audio'
+      return null
+    }
+    const getMediaDuration = (url: string, isAudio: boolean): Promise<number> => new Promise((resolve) => {
+      const el = document.createElement(isAudio ? 'audio' : 'video')
+      el.src = url
+      el.onloadedmetadata = () => resolve(Number.isFinite(el.duration) && el.duration > 0 ? el.duration : 5)
+      el.onerror = () => resolve(5)
+    })
+
+    let importedCount = 0
+    let skippedCount = 0
+    for (const filePath of filePaths) {
+      const assetType = inferType(filePath)
+      if (!assetType) {
+        skippedCount += 1
+        continue
+      }
+      try {
+        if (window.electronAPI?.approvePath) {
+          await window.electronAPI.approvePath(filePath)
+        }
+        const url = toFileUrl(filePath)
+        const duration = assetType === 'image' ? 5 : await getMediaDuration(url, assetType === 'audio')
+        const name = filePath.split(/[\\/]/).pop() || 'media'
+        const createdAsset = await ingestAsset({
+          projectId: currentProjectId,
+          type: assetType,
+          path: filePath,
+          url,
+          prompt: `Imported: ${name}`,
+          resolution: 'imported',
+          duration,
+          origin: 'imported',
+        })
+        if (createdAsset) importedCount += 1
+        else skippedCount += 1
+      } catch (err) {
+        skippedCount += 1
+        logger.warn(`Failed to import media file: ${filePath} (${err instanceof Error ? err.message : String(err)})`)
+      }
+    }
+
+    if (importedCount > 0) {
+      notifyGlobal('success', `Imported ${importedCount} media file${importedCount === 1 ? '' : 's'}.`)
+    }
+    if (skippedCount > 0) {
+      notifyGlobal('info', `Skipped ${skippedCount} file${skippedCount === 1 ? '' : 's'} (unsupported or failed).`)
+    }
+  }, [currentProjectId, ingestAsset, notifyGlobal])
 
   const applyPanelToPrompt = useCallback((panel: PanelNode | null) => {
     if (!panel) return
@@ -3743,12 +3897,18 @@ export function GenSpace() {
       if (sizeMenuRef.current && !sizeMenuRef.current.contains(e.target as Node)) {
         setShowSizeMenu(false)
       }
+      if (binContextMenuRef.current && !binContextMenuRef.current.contains(e.target as Node)) {
+        setBinContextMenu(null)
+      }
+      if (assetBinMenuRef.current && !assetBinMenuRef.current.contains(e.target as Node)) {
+        setAssetBinMenu(null)
+      }
     }
-    if (showSizeMenu) {
+    if (showSizeMenu || binContextMenu || assetBinMenu) {
       document.addEventListener('mousedown', handleClickOutside)
     }
     return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [showSizeMenu])
+  }, [showSizeMenu, binContextMenu, assetBinMenu])
 
   useEffect(() => {
     const panel = promptPanelRef.current
@@ -3777,10 +3937,11 @@ export function GenSpace() {
 
   const filteredAssets = useMemo(() => assets.filter((asset) => {
     if (showFavorites && !asset.favorite) return false
+    if (selectedBin !== null && (asset.bin || '').trim() !== selectedBin) return false
     if (assetFilter === 'all') return true
     if (assetFilter === 'panel-linked') return panelLinkedAssetIds.has(asset.id)
     return asset.type === assetFilter
-  }), [assets, showFavorites, assetFilter, panelLinkedAssetIds])
+  }), [assets, showFavorites, selectedBin, assetFilter, panelLinkedAssetIds])
   const favoriteCount = useMemo(
     () => assets.filter((a) => a.favorite).length,
     [assets],
@@ -3793,6 +3954,12 @@ export function GenSpace() {
       setSelectedPanelId(null)
     }
   }, [selectedPanelId, storyPanels])
+
+  useEffect(() => {
+    if (selectedBin !== null && !bins.includes(selectedBin)) {
+      setSelectedBin(null)
+    }
+  }, [bins, selectedBin])
 
   // Navigation for the asset preview modal
   const selectedIndex = selectedAsset ? filteredAssets.findIndex(a => a.id === selectedAsset.id) : -1
@@ -3855,28 +4022,75 @@ export function GenSpace() {
         >
           {/* Top bar */}
           <div className="flex items-center justify-between pb-2 gap-2">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {([
-                { id: 'all', label: 'All' },
-                { id: 'image', label: 'Image' },
-                { id: 'video', label: 'Video' },
-                { id: 'audio', label: 'Audio' },
-                { id: 'panel-linked', label: 'Panel' },
-              ] as Array<{ id: AssetFilter; label: string }>).map((option) => (
+            <div className="flex-1 min-w-0 overflow-x-auto">
+              <div className="flex items-center gap-1.5 w-max">
+                {([
+                  { id: 'all', label: 'All' },
+                  { id: 'image', label: 'Image' },
+                  { id: 'video', label: 'Video' },
+                  { id: 'audio', label: 'Audio' },
+                  { id: 'panel-linked', label: 'Panel' },
+                ] as Array<{ id: AssetFilter; label: string }>).map((option) => (
+                  <button
+                    key={option.id}
+                    onClick={() => setAssetFilter(option.id)}
+                    className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+                      assetFilter === option.id
+                        ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'
+                        : 'border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+                <div className="mx-1 h-5 w-px bg-zinc-800" />
                 <button
-                  key={option.id}
-                  onClick={() => setAssetFilter(option.id)}
-                  className={`px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
-                    assetFilter === option.id
+                  onClick={() => setSelectedBin(null)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
+                    selectedBin === null
                       ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'
                       : 'border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500'
                   }`}
                 >
-                  {option.label}
+                  All bins
                 </button>
-              ))}
+                {bins.map((bin) => (
+                  <button
+                    key={bin}
+                    onClick={() => setSelectedBin(bin)}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      setBinContextMenu({ bin, x: e.clientX, y: e.clientY })
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors whitespace-nowrap flex items-center gap-1 ${
+                      selectedBin === bin
+                        ? 'border-blue-500/60 bg-blue-500/15 text-blue-300'
+                        : 'border-zinc-700 text-zinc-400 hover:text-white hover:border-zinc-500'
+                    }`}
+                  >
+                    <Folder className="h-3 w-3" />
+                    <span>{bin}</span>
+                    <span className="text-[10px] text-zinc-500">{binAssetCount.get(bin) || 0}</span>
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex items-center gap-2">
+            <button
+              onClick={handleCreateBin}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-zinc-300 border border-zinc-700 hover:text-white hover:border-zinc-500 hover:bg-zinc-800 transition-colors"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Create Bin
+            </button>
+            <button
+              onClick={() => { void handleImportMedia() }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium text-zinc-300 border border-zinc-700 hover:text-white hover:border-zinc-500 hover:bg-zinc-800 transition-colors"
+            >
+              <Upload className="h-4 w-4" />
+              Import Media
+            </button>
             <button
               onClick={() => setShowFavorites(!showFavorites)}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
@@ -3974,6 +4188,11 @@ export function GenSpace() {
                   onToggleFavorite={() => currentProjectId && toggleFavorite(currentProjectId, asset.id)}
                   onUseAsReference={handleUseAssetAsReference}
                   onUseAsStartFrame={handleUseAssetAsStartFrame}
+                  onContextMenu={(e, targetAsset) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setAssetBinMenu({ assetId: targetAsset.id, x: e.clientX, y: e.clientY })
+                  }}
                 />
               ))}
             </div>
@@ -4352,10 +4571,140 @@ export function GenSpace() {
               <p className="text-zinc-500 text-sm mt-1">
                 {selectedAsset.resolution || (selectedAsset.type === 'audio' ? 'Audio' : 'Image')} • {selectedAsset.duration ? `${selectedAsset.duration}s` : selectedAsset.type === 'audio' ? 'Audio' : 'Image'}
               </p>
+              <div className="mt-3 inline-flex items-center gap-2">
+                <span className="text-xs text-zinc-500">Bin</span>
+                <select
+                  value={selectedAsset.bin || ''}
+                  onChange={(e) => {
+                    const value = e.target.value.trim()
+                    const ok = applyAssetBin(selectedAsset.id, value || null)
+                    if (!ok) {
+                      notifyGlobal('error', 'Failed to update bin: no active project.')
+                      return
+                    }
+                    if (value) setCreatedBins((prev) => prev.includes(value) ? prev : [...prev, value])
+                    notifyGlobal('success', value ? `Moved to bin "${value}".` : 'Removed from bin.')
+                  }}
+                  className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1 text-xs text-zinc-200 outline-none focus:border-blue-500"
+                >
+                  <option value="">No bin</option>
+                  {bins.map((bin) => (
+                    <option key={bin} value={bin}>{bin}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    const raw = window.prompt('New bin name:')
+                    const next = raw?.trim()
+                    if (!next) return
+                    const ok = applyAssetBin(selectedAsset.id, next)
+                    if (!ok) {
+                      notifyGlobal('error', 'Failed to update bin: no active project.')
+                      return
+                    }
+                    setCreatedBins((prev) => prev.includes(next) ? prev : [...prev, next])
+                    notifyGlobal('success', `Moved to bin "${next}".`)
+                  }}
+                  className="rounded-md border border-zinc-700 px-2 py-1 text-xs text-zinc-300 hover:text-white hover:border-zinc-500"
+                >
+                  New bin
+                </button>
+              </div>
             </div>
           </div>
         </div>
       )}
+
+      {binContextMenu && (
+        <div
+          ref={binContextMenuRef}
+          className="fixed bg-zinc-800 border border-zinc-700 rounded-xl shadow-2xl py-1.5 z-[60] min-w-[160px] text-xs"
+          style={{ left: binContextMenu.x, top: binContextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              handleRenameBin(binContextMenu.bin)
+              setBinContextMenu(null)
+            }}
+            className="w-full text-left px-3 py-1.5 text-zinc-300 hover:bg-zinc-700 flex items-center gap-3"
+          >
+            <Pencil className="h-3.5 w-3.5 text-zinc-500" />
+            <span>Rename Bin</span>
+          </button>
+          <button
+            onClick={() => {
+              handleDeleteBin(binContextMenu.bin)
+              setBinContextMenu(null)
+            }}
+            className="w-full text-left px-3 py-1.5 text-red-400 hover:bg-zinc-700 flex items-center gap-3"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            <span>Delete Bin</span>
+          </button>
+        </div>
+      )}
+
+      {assetBinMenu && (() => {
+        const menuAsset = assets.find((a) => a.id === assetBinMenu.assetId)
+        if (!menuAsset) return null
+        return (
+          <div
+            ref={assetBinMenuRef}
+            className="fixed bg-zinc-800 border border-zinc-700 rounded-xl shadow-2xl py-1.5 z-[60] min-w-[210px] text-xs"
+            style={{ left: assetBinMenu.x, top: assetBinMenu.y }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-zinc-500">Move to bin</div>
+            {bins.map((bin) => (
+              <button
+                key={bin}
+                onClick={() => {
+                  const ok = applyAssetBin(menuAsset.id, bin)
+                  if (!ok) notifyGlobal('error', 'Failed to update bin: no active project.')
+                  else notifyGlobal('success', `Moved to bin "${bin}".`)
+                  setAssetBinMenu(null)
+                }}
+                className={`w-full text-left px-3 py-1.5 hover:bg-zinc-700 flex items-center justify-between ${
+                  (menuAsset.bin || '').trim() === bin ? 'text-blue-300' : 'text-zinc-300'
+                }`}
+              >
+                <span>{bin}</span>
+                {(menuAsset.bin || '').trim() === bin && <Check className="h-3.5 w-3.5" />}
+              </button>
+            ))}
+            <button
+              onClick={() => {
+                const raw = window.prompt('New bin name:')
+                const next = raw?.trim()
+                if (!next) return
+                const ok = applyAssetBin(menuAsset.id, next)
+                if (!ok) {
+                  notifyGlobal('error', 'Failed to update bin: no active project.')
+                  return
+                }
+                setCreatedBins((prev) => prev.includes(next) ? prev : [...prev, next])
+                notifyGlobal('success', `Moved to bin "${next}".`)
+                setAssetBinMenu(null)
+              }}
+              className="w-full text-left px-3 py-1.5 text-zinc-300 hover:bg-zinc-700 border-t border-zinc-700 mt-1"
+            >
+              New bin...
+            </button>
+            <button
+              onClick={() => {
+                const ok = applyAssetBin(menuAsset.id, null)
+                if (!ok) notifyGlobal('error', 'Failed to update bin: no active project.')
+                else notifyGlobal('success', 'Removed from bin.')
+                setAssetBinMenu(null)
+              }}
+              className="w-full text-left px-3 py-1.5 text-zinc-300 hover:bg-zinc-700"
+            >
+              Remove from bin
+            </button>
+          </div>
+        )
+      })()}
 
       {(error || localError) && (
         <GenerationErrorDialog
