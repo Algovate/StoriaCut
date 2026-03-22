@@ -8,7 +8,7 @@ const NEGATIVE_HARD_LIMIT = 2000
 
 export type PromptProfileBlockName = keyof Pick<
   PromptProfile,
-  'base' | 'imageOverride' | 'videoOverride' | 'turnaroundOverride'
+  'base' | 'imageOverride' | 'videoOverride'
 >
 
 export type PromptProfileBlockField = keyof Pick<
@@ -50,9 +50,14 @@ function trimHard(value: string, hardLimit: number): { value: string; trimmed: b
 }
 
 function blockForTarget(profile: PromptProfile, target: PromptProfileTarget): PromptProfileBlock | undefined {
-  if (target === 'image') return profile.imageOverride
-  if (target === 'video') return profile.videoOverride
-  return profile.turnaroundOverride
+  switch (target) {
+    case 'image':
+      return profile.imageOverride
+    case 'video':
+      return profile.videoOverride
+    default:
+      return undefined
+  }
 }
 
 function mergeBlock(base: PromptProfileBlock, override?: PromptProfileBlock, mode: PromptProfile['mode'] = 'append'): PromptProfileBlock {
@@ -80,7 +85,6 @@ export function createDefaultPromptProfile(): PromptProfile {
     applyTo: {
       image: true,
       video: true,
-      turnaround: true,
     },
     base: {
       positivePrefix: '',
@@ -93,11 +97,6 @@ export function createDefaultPromptProfile(): PromptProfile {
       negativePrompt: '',
     },
     videoOverride: {
-      positivePrefix: '',
-      positiveSuffix: '',
-      negativePrompt: '',
-    },
-    turnaroundOverride: {
       positivePrefix: '',
       positiveSuffix: '',
       negativePrompt: '',
@@ -115,7 +114,6 @@ export function normalizePromptProfile(input?: PromptProfile | null): PromptProf
     applyTo: {
       image: input.applyTo?.image ?? defaults.applyTo.image,
       video: input.applyTo?.video ?? defaults.applyTo.video,
-      turnaround: input.applyTo?.turnaround ?? defaults.applyTo.turnaround,
     },
     base: {
       positivePrefix: cleanText(input.base?.positivePrefix),
@@ -131,11 +129,6 @@ export function normalizePromptProfile(input?: PromptProfile | null): PromptProf
       positivePrefix: cleanText(input.videoOverride?.positivePrefix),
       positiveSuffix: cleanText(input.videoOverride?.positiveSuffix),
       negativePrompt: cleanText(input.videoOverride?.negativePrompt),
-    },
-    turnaroundOverride: {
-      positivePrefix: cleanText(input.turnaroundOverride?.positivePrefix),
-      positiveSuffix: cleanText(input.turnaroundOverride?.positiveSuffix),
-      negativePrompt: cleanText(input.turnaroundOverride?.negativePrompt),
     },
     turnaroundTemplate: {
       center: cleanText(input.turnaroundTemplate?.center) || defaults.turnaroundTemplate.center,

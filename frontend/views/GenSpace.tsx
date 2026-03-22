@@ -1699,7 +1699,7 @@ function computeEffectivePromptPreview(params: {
       : ''
     return {
       prompt: finalPrompt,
-      statusLabel: 'Profile n/a in turnaround',
+      statusLabel: 'Turnaround mode',
     }
   }
 
@@ -2193,7 +2193,7 @@ export function GenSpace() {
   }, [appSettings.turnaroundStyleRules, turnaroundStyle])
   const composePromptForRun = useCallback((
     basePrompt: string,
-    target: 'image' | 'video' | 'turnaround',
+    target: 'image' | 'video',
   ) => {
     const composed = composeWithPromptProfile({
       basePrompt,

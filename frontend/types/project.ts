@@ -1,6 +1,6 @@
 // Project and Asset types for Desktop App
 
-export type PromptProfileTarget = 'image' | 'video' | 'turnaround'
+export type PromptProfileTarget = 'image' | 'video'
 
 export interface PromptProfileBlock {
   positivePrefix?: string
@@ -28,7 +28,6 @@ export interface PromptProfile {
   base: PromptProfileBlock
   imageOverride?: PromptProfileBlock
   videoOverride?: PromptProfileBlock
-  turnaroundOverride?: PromptProfileBlock
   turnaroundTemplate: TurnaroundPromptTemplate
 }
 

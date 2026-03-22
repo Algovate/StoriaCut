@@ -254,6 +254,21 @@ function migrateProject(project: Project): Project {
   return migrateCharacterForms(migrateStoryPanelSemantics(normalizedProject))
 }
 
+function hasLegacyTurnaroundPromptProfileFields(profile: unknown): boolean {
+  if (!profile || typeof profile !== 'object') return false
+  const record = profile as Record<string, unknown>
+  if ('turnaroundOverride' in record) return true
+  const applyTo = record.applyTo
+  if (!applyTo || typeof applyTo !== 'object') return false
+  return 'turnaround' in (applyTo as Record<string, unknown>)
+}
+
+function projectRequiresPromptProfileRewrite(candidate: unknown): boolean {
+  if (!candidate || typeof candidate !== 'object') return false
+  const promptProfile = (candidate as Record<string, unknown>).promptProfile
+  return hasLegacyTurnaroundPromptProfileFields(promptProfile)
+}
+
 // Rebuild a file:// URL from a filesystem path
 function pathToFileUrl(filePath: string): string {
   const normalized = filePath.replace(/\\/g, '/')
@@ -458,20 +473,24 @@ function migrateProjectAssetsV2(project: Project): Project {
 }
 
 // Load initial projects from localStorage synchronously
-function loadProjectsFromStorage(): Project[] {
+function loadProjectsFromStorage(): { projects: Project[]; requiresStorageRewrite: boolean } {
   try {
     const stored = localStorage.getItem(STORAGE_KEY)
     if (stored) {
       const parsed = JSON.parse(stored)
       if (Array.isArray(parsed)) {
+        const requiresStorageRewrite = parsed.some(projectRequiresPromptProfileRewrite)
         // Migrate any old projects, then recover broken blob URLs
-        return parsed.map(migrateProject).map(recoverAssetUrls).map(migrateProjectAssetsV2)
+        return {
+          projects: parsed.map(migrateProject).map(recoverAssetUrls).map(migrateProjectAssetsV2),
+          requiresStorageRewrite,
+        }
       }
     }
   } catch (e) {
     logger.error(`Failed to load projects: ${e}`)
   }
-  return []
+  return { projects: [], requiresStorageRewrite: false }
 }
 
 export function ProjectProvider({ children }: { children: React.ReactNode }) {
@@ -491,7 +510,11 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       : undefined,
   })).current
   // Initialize with data from localStorage
-  const [projects, setProjects] = useState<Project[]>(() => loadProjectsFromStorage())
+  const [initialProjectsLoad] = useState(() => loadProjectsFromStorage())
+  const [projects, setProjects] = useState<Project[]>(() => initialProjectsLoad.projects)
+  const [requiresStorageRewrite, setRequiresStorageRewrite] = useState<boolean>(
+    () => initialProjectsLoad.requiresStorageRewrite,
+  )
   const isInitializedRef = useRef(false)
   
   // Mark as initialized after first render
@@ -511,6 +534,19 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
       logger.error(`Failed to save projects: ${e}`)
     }
   }, [projects])
+
+  // One-time rewrite for hard-removed prompt profile fields in migrated projects.
+  useEffect(() => {
+    if (!requiresStorageRewrite) return
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(projects))
+      logger.info('Projects rewritten after prompt profile hard-removal migration.')
+    } catch (e) {
+      logger.error(`Failed to rewrite projects after migration: ${e}`)
+    } finally {
+      setRequiresStorageRewrite(false)
+    }
+  }, [projects, requiresStorageRewrite])
   
   const currentProject = projects.find(p => p.id === currentProjectId) || null
   

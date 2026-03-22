@@ -71,7 +71,7 @@ export function ProjectSettings() {
                 Mode: <span className="text-zinc-100 font-medium">{promptProfile.mode}</span>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {(['image', 'video', 'turnaround'] as const).map((target) => (
+                {(['image', 'video'] as const).map((target) => (
                   <span
                     key={target}
                     className={`rounded-full border px-2 py-0.5 text-[11px] ${
